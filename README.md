@@ -1,4 +1,4 @@
-# BLACK//CORE v0.4.0
+# BLACK//CORE v0.5.1
 
 Windows 10/11 x64 performance suite — C++20 + WebView2, strict black-and-white UI with motion/VFX/SFX.
 
