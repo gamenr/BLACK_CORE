@@ -4,6 +4,9 @@
     <ClCompile Include="E:\New folder\BLACK_CORE_v0.4.0_TEST\BLACK_CORE\launcher\main.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="E:\New folder\BLACK_CORE_v0.4.0_TEST\BLACK_CORE\launcher\installer.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="E:\New folder\BLACK_CORE_v0.4.0_TEST\BLACK_CORE\src\updater.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

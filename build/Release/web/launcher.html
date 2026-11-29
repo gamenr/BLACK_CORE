@@ -42,13 +42,19 @@
     <div class="lc-row"><span data-i18n="lc.latest">Latest Version</span><strong id="lcLatest">—</strong></div>
   </section>
 
+  <section class="card lc-hist" id="lcHistBox" hidden><div class="eyebrow" data-i18n="lc.history">UPDATE HISTORY</div><ul id="lcHistList"></ul></section>
   <label class="check lc-auto"><input type="checkbox" id="lcAuto"><span data-i18n="lc.auto">Download updates automatically</span></label>
 
   <div class="lc-actions">
     <button class="btn" id="lcDownload" hidden data-i18n="lc.download">DOWNLOAD UPDATE</button>
+    <button class="btn" id="lcInstall" hidden data-i18n="lc.install">INSTALL UPDATE</button>
+    <button class="btn" id="lcRestart" hidden data-i18n="lc.restart">RESTART LAUNCHER</button>
+    <button class="btn ghost" id="lcSkip" hidden data-i18n="lc.skip">SKIP THIS VERSION</button>
+    <button class="btn ghost" id="lcUnskip" hidden data-i18n="lc.unskip">DOWNLOAD ANYWAY</button>
     <button class="btn ghost" id="lcCancel" hidden data-i18n="lc.cancel">CANCEL</button>
     <button class="btn ghost" id="lcFolder" hidden data-i18n="lc.openFolder">OPEN FOLDER</button>
     <button class="btn ghost" id="lcRetry" hidden data-i18n="lc.retry">TRY AGAIN</button>
+    <button class="btn ghost" id="lcHistBtn" data-i18n="lc.historyBtn">UPDATE HISTORY</button>
     <button class="btn lc-launch" id="lcLaunch" data-i18n="lc.launch">LAUNCH BLACK//CORE</button>
   </div>
   <div class="lc-foot" id="lcMsg2" role="status"></div>
