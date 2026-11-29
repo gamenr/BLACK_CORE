@@ -6,7 +6,7 @@
 // GitHub repository that publishes releases, as "owner/repo". Must be a PUBLIC repo (or release-only mirror):
 // never ship a GitHub token inside the program. "OWNER/REPO" = not configured yet.
 #ifndef BC_UPDATE_REPO
-#define BC_UPDATE_REPO "OWNER/REPO"
+#define BC_UPDATE_REPO "gamenr/BLACK_CORE"
 #endif
 // Release asset names the updater looks for (tag e.g. v0.3.1).
 #ifndef BC_ASSET_NAME
