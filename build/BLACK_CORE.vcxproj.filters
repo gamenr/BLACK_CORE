@@ -1,0 +1,27 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <ClCompile Include="E:\New folder\BLACK_CORE_v0.4.0_TEST\BLACK_CORE\src\main.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="E:\New folder\BLACK_CORE_v0.4.0_TEST\BLACK_CORE\src\telemetry.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="E:\New folder\BLACK_CORE_v0.4.0_TEST\BLACK_CORE\src\tweaks.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="E:\New folder\BLACK_CORE_v0.4.0_TEST\BLACK_CORE\CMakeLists.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="E:\New folder\BLACK_CORE_v0.4.0_TEST\BLACK_CORE\resources\app.rc">
+      <Filter>Source Files</Filter>
+    </ResourceCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="Source Files">
+      <UniqueIdentifier>{82BE51DE-D16B-3F94-A271-73D3CA5C2FD5}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

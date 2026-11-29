@@ -1,0 +1,23 @@
+name: build-exe
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (Release x64)
+        shell: pwsh
+        run: ./build.ps1
+      - name: Package portable zip + checksums
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Compress-Archive -Path build/Release/BLACK_CORE.exe, build/Release/BLACK_CORE_Launcher.exe, build/Release/web -DestinationPath release/BLACK_CORE_portable_win-x64.zip
+          $h = (Get-FileHash release/BLACK_CORE_portable_win-x64.zip -Algorithm SHA256).Hash.ToLower()
+          [System.IO.File]::WriteAllText("release/SHA256SUMS.txt", "$h  BLACK_CORE_portable_win-x64.zip`n", (New-Object System.Text.UTF8Encoding($false)))
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BLACK_CORE-win-x64
+          path: release/*
