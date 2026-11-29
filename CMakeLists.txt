@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(BLACK_CORE VERSION 0.4.0 LANGUAGES CXX)
+project(BLACK_CORE VERSION 0.5.0 LANGUAGES CXX)
 if(NOT WIN32)
   message(FATAL_ERROR "BLACK//CORE is a Windows application and must be built on Windows.")
 endif()
@@ -32,7 +32,7 @@ add_custom_command(TARGET BLACK_CORE POST_BUILD
 
 # ---- Launcher (update check / download / SHA-256 verify / start the app) ----
 add_executable(BLACK_CORE_Launcher WIN32
-  launcher/main.cpp src/updater.cpp
+  launcher/main.cpp launcher/installer.cpp src/updater.cpp
   resources/launcher.rc resources/app.manifest)
 target_include_directories(BLACK_CORE_Launcher PRIVATE "${WEBVIEW2_PACKAGE_DIR}/build/native/include")
 target_link_directories(BLACK_CORE_Launcher PRIVATE "${WEBVIEW2_PACKAGE_DIR}/build/native/x64")

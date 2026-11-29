@@ -2,6 +2,7 @@
 #pragma once
 #include <string>
 #include <cctype>
+#include <vector>
 
 namespace bc {
 
@@ -101,5 +102,56 @@ inline std::string TruncateUtf8(const std::string& s, size_t maxBytes) {
     size_t n = maxBytes; while (n > 0 && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80) --n;
     return s.substr(0, n) + "…";
 }
+
+
+// ---- Phase 2: install payload allowlist (portable, unit-tested) ----
+// The update zip may only contain BLACK_CORE.exe, BLACK_CORE_Launcher.exe and files under web/.
+// Everything is checked on the EXTRACTED tree, so it also catches zip-slip, ADS (":"), reserved device names and odd extensions.
+inline std::string NormRel(std::string p) {
+    for (auto& c : p) if (c == '\\') c = '/';
+    while (p.rfind("./", 0) == 0) p = p.substr(2);
+    while (!p.empty() && p.back() == '/') p.pop_back();
+    return p;
+}
+inline bool IsReservedWinName(const std::string& seg) {
+    std::string stem = seg.substr(0, seg.find('.'));
+    for (auto& c : stem) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL") return true;
+    if (stem.size() == 4 && (stem.rfind("COM", 0) == 0 || stem.rfind("LPT", 0) == 0) && stem[3] >= '1' && stem[3] <= '9') return true;
+    return false;
+}
+inline bool SafePathSegment(const std::string& seg) {
+    if (seg.empty() || seg.size() > 80 || seg == "." || seg == ".." || seg.back() == '.' || seg.back() == ' ') return false;
+    for (char c : seg) if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == '_' || c == '-')) return false;
+    return !IsReservedWinName(seg);
+}
+inline bool SplitRel(const std::string& rel, std::vector<std::string>& segs) {
+    segs.clear(); size_t pos = 0;
+    while (pos <= rel.size()) {
+        size_t sl = rel.find('/', pos); if (sl == std::string::npos) sl = rel.size();
+        segs.push_back(rel.substr(pos, sl - pos)); pos = sl + 1;
+    }
+    for (const auto& s : segs) if (!SafePathSegment(s)) return false;
+    return !segs.empty() && segs.size() <= 4;
+}
+inline bool HasAllowedWebExt(const std::string& name) {
+    size_t dot = name.rfind('.'); if (dot == std::string::npos) return false;
+    std::string e = Lower(name.substr(dot + 1));
+    for (const char* ok : { "html", "js", "css", "json", "svg", "png", "ico", "woff", "woff2", "txt" }) if (e == ok) return true;
+    return false;
+}
+inline bool IsAllowedPayloadFile(const std::string& relIn) {
+    const std::string rel = NormRel(relIn); std::vector<std::string> segs;
+    if (rel.empty() || rel.size() > 200 || !SplitRel(rel, segs)) return false;
+    if (segs.size() == 1) return segs[0] == "BLACK_CORE.exe" || segs[0] == "BLACK_CORE_Launcher.exe";
+    return segs[0] == "web" && HasAllowedWebExt(segs.back());
+}
+inline bool IsAllowedPayloadDir(const std::string& relIn) {
+    const std::string rel = NormRel(relIn); std::vector<std::string> segs;
+    if (rel.empty() || rel.size() > 200 || !SplitRel(rel, segs)) return false;
+    return segs[0] == "web";
+}
+// Never install the same or an older version, nor a pre-release.
+inline bool CanInstallVersion(const Version& current, const Version& target) { return !target.pre && CompareVersion(target, current) > 0; }
 
 } // namespace bc

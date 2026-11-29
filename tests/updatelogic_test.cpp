@@ -30,5 +30,13 @@ int main() {
     assert(!IsAllowedDownloadUrl("https://github.com/me/bc/releases/download/v1/x.zip?token=1", "me/bc")); assert(!IsAllowedDownloadUrl("https://github.com/me/bc/releases/download/v1", "me/bc"));
     assert(SafeSegment("0.3.1")); assert(!SafeSegment("..")); assert(!SafeSegment("a/b")); assert(!SafeSegment("a\\b")); assert(!SafeSegment(""));
     assert(TruncateUtf8("abc", 10) == "abc"); std::string t = TruncateUtf8("\xE0\xB9\x84\xE0\xB8\x97\xE0\xB8\xA2", 4); assert(t.substr(0, 3) == "\xE0\xB9\x84" && t.size() == 3 + 3);
+
+    // Phase 2: payload allowlist
+    for (const char* ok : { "BLACK_CORE.exe", "BLACK_CORE_Launcher.exe", "web/app.js", "web\\launcher.html", "./web/i18n.js", "web/fonts/inter.woff2" }) assert(IsAllowedPayloadFile(ok));
+    for (const char* bad : { "", "evil.exe", "BLACK_CORE.exe.bak", "../BLACK_CORE.exe", "web/../BLACK_CORE.exe", "web/..\\x.js", "C:/x.js", "/web/a.js", "web/a.js:stream", "web/a.exe", "web/a.dll", "web/CON.js", "web/nul", "web/a.js.", "web/a b.js", "web", "web/a/b/c/d.js", "BLACK_CORE.EXE2" }) assert(!IsAllowedPayloadFile(bad));
+    assert(IsAllowedPayloadDir("web")); assert(IsAllowedPayloadDir("web/fonts")); assert(!IsAllowedPayloadDir("other")); assert(!IsAllowedPayloadDir("web/../x")); assert(!IsAllowedPayloadDir(""));
+    { Version c, n, p; ParseVersion("0.4.0", c); ParseVersion("0.4.1", n); ParseVersion("0.4.0", p);
+      assert(CanInstallVersion(c, n)); assert(!CanInstallVersion(c, p)); assert(!CanInstallVersion(n, c));
+      Version pre; ParseVersion("0.5.0-beta.1", pre); assert(!CanInstallVersion(c, pre)); }
     std::cout << "updatelogic tests OK\n"; return 0;
 }

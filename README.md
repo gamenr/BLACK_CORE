@@ -13,7 +13,8 @@ Windows 10/11 x64 performance suite — C++20 + WebView2, strict black-and-white
 | Network: adapters + ICMP latency/jitter/loss probe | Included — DNS/TCP/QoS tuning intentionally **not** included (must be A/B measured per network) |
 | Backup & Restore history, Revert All, log folder | Included |
 | UI: Thai/English, motion Full/Reduced/Off, WebGL2 ambient field with auto quality governor, procedural SFX, boot sequence | Included |
-| Gaming profiles, Benchmark Lab, full ADMX catalog, installer/signing/auto-update | Planned (see Prompt Pack P4, P6, P10, P11) |
+| Launcher Phase 2: one-click install, backup, test launch, automatic rollback, Update History, Skip Version | Included (0.5.0) |
+| Gaming profiles, Benchmark Lab, full ADMX catalog, digital-signature check / code signing | Planned (see Prompt Pack P4, P6, P10, P11) |
 
 Nothing here changes Defender, Windows Update, UAC, firewall or kernel/driver state, and nothing overclocks.
 
@@ -30,6 +31,7 @@ No Visual Studio? Push this folder to GitHub: the included workflow builds and u
 Runtime requirement: Microsoft Edge WebView2 Runtime (preinstalled on current Windows 11 and most Windows 10).
 
 ## Changelog
+* **0.5.0** — Launcher Phase 2: **INSTALL UPDATE** button. Flow: re-hash the verified zip → close BLACK_CORE.exe gracefully (never force-killed) → extract with Windows `tar.exe` into a staging folder → validate the extracted tree against an allowlist (only `BLACK_CORE.exe`, `BLACK_CORE_Launcher.exe`, `web/**`; reparse points, ADS, reserved names, stray files are refused) → back up the current files to `%LOCALAPPDATA%\BLACK_CORE\backups\` (last 3 kept) → write an install journal → swap files (old file renamed to `.bcold`, never overwritten) → test launch (the new app must stay alive 6 s) → on any failure, **automatic rollback**. An install interrupted by a crash/power loss is rolled back on the next launcher start. Also: **Update History** (`update_history.json`, last 50) and **Skip Version** (`skipped.json`), `release.yml` (tag `vX.Y.Z` → build, verify checksum, publish GitHub Release). Not included yet: digital-signature check (needs a code-signing certificate), system toast notifications.
 * **0.4.0** — Launcher (Phase 1): `BLACK_CORE_Launcher.exe` auto-checks GitHub Releases on open, shows release notes, downloads with live progress/speed, verifies **SHA-256** (Windows CNG) before accepting the file, supports cancel and optional auto-download. Files without a checksum are refused. Installing/rollback/signed manifest are planned (Phases 2–3).
 * **0.3.0** — Rollback hardening: if an apply fails and the automatic rollback is *also* incomplete, the transaction now stays `pending` with its snapshot (never marked `failed`), new applies of that tweak are blocked, and a RETRY ROLLBACK banner/command (`recover`) re-runs recovery. Dedicated-VRAM now read system-wide (PDH). UI skin: soft glass cards, ring + arc gauges, smoothed chart with reading marker.
 
@@ -66,7 +68,14 @@ The exe runs as a normal user. HKCU tweaks work immediately; HKLM tweaks (HAGS, 
 
 ## Verification status — read this
 Verified in the authoring environment: JSON unit tests run; all C++ translation units pass type-check against the Windows headers (MinGW) — `main.cpp` against a declaration stub of the WebView2 API only; UI exercised end-to-end in Chromium in simulator mode (apply/revert flow, modals, Thai/English, motion off, 1024×640 layout).
-**Not** verified (new in 0.4.0): the launcher's WinHTTP download and CNG SHA-256 code were only type-checked, not run (use `--selftest` and a real test release). **Not** verified: an actual MSVC build of 0.4.0, running on real Windows, real registry/power-plan writes, GPU counters on real hardware, WebView2 integration. Please run the checklist below on a test PC or VM before trusting it.
+**Not** verified (new in 0.4.0): the 0.5.0 installer (`launcher/installer.cpp`) was only type-checked with MinGW, **not run** — use the Phase 2 checklist (use `--selftest` and a real test release). **Not** verified: an actual MSVC build of 0.4.0, running on real Windows, real registry/power-plan writes, GPU counters on real hardware, WebView2 integration. Please run the checklist below on a test PC or VM before trusting it.
+
+### Phase 2 test checklist (VM or test PC, in this order)
+1. Install 0.5.0 in a **normal writable folder** (not Program Files). Publish release `v0.5.1` (tag must equal `BC_APP_VERSION`, or use `release.yml`). Open the launcher → DOWNLOAD → INSTALL. Expect: stages 1–6, BLACK_CORE starts, history shows *Installed*, `backups\0.5.0_*` exists.
+2. **Rollback test:** publish a `v0.5.2` whose BLACK_CORE.exe is a broken file (e.g. a renamed text file). Install → expect *TEST_FAILED – previous version restored*, history *Rolled back*, old app still launches.
+3. **Crash test:** start an install and kill `BLACK_CORE_Launcher.exe` in Task Manager during the *Replacing files* stage → reopen the launcher → expect the banner "A previous update was interrupted…" and a working old version.
+4. **Refusal tests:** (a) release without `SHA256SUMS.txt` → refused; (b) zip containing an extra `evil.dll` → `BAD_PACKAGE`, nothing changed; (c) main app open → it is asked to close; if it stays open → `APP_RUNNING`.
+5. Skip Version: click SKIP → the same version is not offered again; a newer one is.
 
 ### First-run checklist (VM or test PC)
 1. Build succeeds; exe launches; Overview shows real CPU/RAM/GPU values.

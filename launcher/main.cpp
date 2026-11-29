@@ -22,6 +22,7 @@
 #include "../src/config.hpp"
 #include "../src/sha256.hpp"
 #include "../src/updatelogic.hpp"
+#include "installer.hpp"
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -35,7 +36,8 @@ constexpr UINT WM_APP_RESULT = WM_APP + 1;
 HWND g_hwnd = nullptr;
 ComPtr<ICoreWebView2Controller> g_controller;
 ComPtr<ICoreWebView2> g_webview;
-std::atomic<bool> g_checkBusy{ false }, g_dlBusy{ false }, g_cancel{ false };
+std::atomic<bool> g_checkBusy{ false }, g_dlBusy{ false }, g_cancel{ false }, g_installBusy{ false };
+bool g_recovered = false;   // an interrupted install was rolled back at start
 
 bool StartsWith(const std::wstring& s, const wchar_t* p) { return s.rfind(p, 0) == 0; }
 void PostToWeb(const Json& j) { if (g_webview) { const std::wstring w = Widen(j.dump()); g_webview->PostWebMessageAsJson(w.c_str()); } }
@@ -65,7 +67,7 @@ void HandleMessage(const std::string& text) {
     std::string err;
     auto finish = [&](Json data) { if (err.empty()) PostToWeb(Reply(id, true, std::move(data))); else PostToWeb(Reply(id, false, Json(), err)); };
 
-    if (cmd == "getInfo") { finish(Updater_Info()); }
+    if (cmd == "getInfo") { Json i = Updater_Info(); i.set("recovered", g_recovered); finish(std::move(i)); }
     else if (cmd == "check") {
         bool expected = false;
         if (!g_checkBusy.compare_exchange_strong(expected, true)) { err = "BUSY"; finish(Json()); return; }
@@ -92,6 +94,29 @@ void HandleMessage(const std::string& text) {
     }
     else if (cmd == "cancelDownload") { g_cancel = true; finish(Json::object()); }
     else if (cmd == "openUpdates") { ShellExecuteW(nullptr, L"open", SubDir(L"updates").c_str(), nullptr, nullptr, SW_SHOWNORMAL); finish(Json::object()); }
+    else if (cmd == "install") {
+        // No arguments are read from JavaScript: the package, version and hash come from the last verified download in this process.
+        if (g_dlBusy || g_checkBusy) { err = "BUSY"; finish(Json()); return; }
+        bool expected = false;
+        if (!g_installBusy.compare_exchange_strong(expected, true)) { err = "BUSY"; finish(Json()); return; }
+        finish(Json::object());   // acknowledge; stages + result arrive as events
+        std::thread([] {
+            std::string e;
+            Json d = Installer_Install([](const char* st) { Json ev = Json::object(); ev.set("event", "installStage"); ev.set("stage", st); PostFromThread(ev); }, e);
+            Json ev = Json::object(); ev.set("event", "installDone"); ev.set("ok", e.empty());
+            if (e.empty()) ev.set("result", d); else ev.set("error", e);
+            g_installBusy = false; PostFromThread(ev);
+        }).detach();
+    }
+    else if (cmd == "getHistory") { finish(Updater_History()); }
+    else if (cmd == "skipVersion") { Json d = Updater_SkipCurrent(err); finish(std::move(d)); }
+    else if (cmd == "clearSkip") { finish(Updater_ClearSkip()); }
+    else if (cmd == "restartLauncher") {
+        if (g_installBusy || g_dlBusy) { err = "BUSY"; finish(Json()); return; }
+        wchar_t me[MAX_PATH]{}; GetModuleFileNameW(nullptr, me, MAX_PATH);
+        if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", me, L"--restarted", ExeDir().c_str(), SW_SHOWNORMAL)) <= 32) { err = "LAUNCH_FAILED"; finish(Json()); return; }
+        finish(Json::object()); PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
+    }
     else if (cmd == "launchApp") {
         const std::wstring dir = ExeDir(), exe = dir + L"\\BLACK_CORE.exe";
         if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) { err = "APP_NOT_FOUND"; finish(Json()); return; }
@@ -179,11 +204,16 @@ static int RunSelfTest() {
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int show) {
     if (cmdLine && wcsstr(cmdLine, L"--selftest")) return RunSelfTest();
     // one launcher at a time
+    const bool restarted = cmdLine && wcsstr(cmdLine, L"--restarted");
     HANDLE mtx = CreateMutexW(nullptr, TRUE, L"Local\\BLACK_CORE_LAUNCHER");
+    for (int i = 0; restarted && GetLastError() == ERROR_ALREADY_EXISTS && i < 25; ++i) {   // previous launcher is still closing
+        if (mtx) CloseHandle(mtx); Sleep(200); mtx = CreateMutexW(nullptr, TRUE, L"Local\\BLACK_CORE_LAUNCHER");
+    }
     if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     Log("launcher_start", BC_APP_VERSION);
+    g_recovered = Installer_Recover();   // roll back an interrupted install, delete leftover .bcold files
 
     WNDCLASSEXW wc{}; wc.cbSize = sizeof wc;
     wc.lpfnWndProc = WndProc; wc.hInstance = instance; wc.hCursor = LoadCursor(nullptr, IDC_ARROW);

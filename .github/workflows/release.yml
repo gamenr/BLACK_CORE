@@ -1,0 +1,36 @@
+name: release
+# Push a tag like v0.5.1 -> builds, packages, checks the tag matches src/config.hpp, and publishes a GitHub Release
+# with BLACK_CORE_portable_win-x64.zip + SHA256SUMS.txt (the two files the Launcher requires).
+# The repository must be PUBLIC (the Launcher never carries a token).
+on:
+  push:
+    tags: [ 'v*' ]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check tag matches BC_APP_VERSION
+        shell: pwsh
+        run: |
+          $m = Select-String -Path src/config.hpp -Pattern '#define BC_APP_VERSION "([^"]+)"'
+          $ver = $m.Matches[0].Groups[1].Value
+          if ("v$ver" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match BC_APP_VERSION v$ver in src/config.hpp" }
+      - name: Build + package (zip + SHA256SUMS.txt)
+        shell: pwsh
+        run: ./tools/make-release.ps1
+      - name: Verify checksum file matches the zip
+        shell: pwsh
+        run: |
+          $line = (Get-Content release/SHA256SUMS.txt -Raw).Trim()
+          $expected = ($line -split '\s+')[0]
+          $actual = (Get-FileHash release/BLACK_CORE_portable_win-x64.zip -Algorithm SHA256).Hash.ToLower()
+          if ($expected -ne $actual) { throw "SHA256SUMS.txt does not match the zip" }
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME release/BLACK_CORE_portable_win-x64.zip release/SHA256SUMS.txt --title "BLACK//CORE $env:GITHUB_REF_NAME" --generate-notes

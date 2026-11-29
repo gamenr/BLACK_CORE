@@ -17,6 +17,13 @@ struct Release {
     unsigned long long assetSize = 0;
 } g_rel;
 std::mutex g_mx;
+struct Verified { std::string version, sha256; std::wstring path; } g_verified;   // guarded by g_mx
+
+std::string ReadSkipped() {
+    std::string txt; Json j;
+    if (!ReadFileText(DataDir() + L"\\skipped.json", txt) || !Json::parse(txt, j, 4096) || !j.isObject()) return "";
+    const std::string v = j.getString("version"); Version x; return ParseVersion(v, x) ? v : "";
+}
 
 struct WH { HINTERNET h = nullptr; explicit WH(HINTERNET x = nullptr) : h(x) {} ~WH() { if (h) WinHttpCloseHandle(h); } WH(const WH&) = delete; WH& operator=(const WH&) = delete; };
 
@@ -109,6 +116,7 @@ Json Updater_Check(std::string& err) {
     Json out = Json::object();
     out.set("current", BC_APP_VERSION); out.set("latest", rel.version); out.set("tag", rel.tag); out.set("newer", rel.newer);
     out.set("notes", rel.notes); out.set("published", rel.published);
+    out.set("skipped", rel.newer && ReadSkipped() == rel.version);
     out.set("hasAsset", !rel.assetUrl.empty()); out.set("assetSizeMb", double(rel.assetSize) / 1048576.0);
     std::string dg; out.set("hasChecksum", !rel.sumsUrl.empty() || ParseDigest(rel.digest, dg));
     { std::lock_guard<std::mutex> lk(g_mx); g_rel = rel; }
@@ -162,8 +170,48 @@ Json Updater_Download(const ProgressFn& cb, const std::atomic<bool>& cancel, std
     meta.set("size", static_cast<unsigned long long>(bytes)); meta.set("verifiedAt", static_cast<long long>(std::time(nullptr)));
     meta.set("checksumSource", !fromSums.empty() ? (fromDigest.empty() ? "SHA256SUMS" : "SHA256SUMS+digest") : "digest");
     WriteFileAtomic(dir + L"\\verified.json", meta.dump());
+    { std::lock_guard<std::mutex> lk(g_mx); g_verified = { rel.version, actual, finalPath }; }
     Log("update_downloaded_verified", rel.tag);
     Json out = Json::object(); out.set("version", rel.version); out.set("sha256", actual); out.set("size", static_cast<unsigned long long>(bytes)); out.set("path", Narrow(finalPath));
     return out;
 }
+
+bool Updater_GetVerified(std::string& version, std::string& sha256, std::wstring& zipPath) {
+    std::lock_guard<std::mutex> lk(g_mx);
+    if (g_verified.version.empty()) return false;
+    version = g_verified.version; sha256 = g_verified.sha256; zipPath = g_verified.path; return true;
+}
+
+Json Updater_SkipCurrent(std::string& err) {
+    std::string ver; { std::lock_guard<std::mutex> lk(g_mx); if (g_rel.valid && g_rel.newer) ver = g_rel.version; }
+    if (ver.empty()) { err = "NO_UPDATE"; return Json(); }
+    Json j = Json::object(); j.set("version", ver); j.set("at", static_cast<long long>(std::time(nullptr)));
+    if (!WriteFileAtomic(DataDir() + L"\\skipped.json", j.dump())) { err = "DISK_ERROR"; return Json(); }
+    Updater_HistoryAdd(BC_APP_VERSION, ver, "skipped");
+    Log("update_skipped", ver);
+    Json out = Json::object(); out.set("skipped", ver); return out;
+}
+Json Updater_ClearSkip() {
+    DeleteFileW((DataDir() + L"\\skipped.json").c_str());
+    Json out = Json::object(); out.set("skipped", ""); return out;
+}
+
+namespace {
+std::mutex g_histMx;
+Json LoadHistory() {
+    std::string txt; Json j;
+    if (ReadFileText(DataDir() + L"\\update_history.json", txt) && Json::parse(txt, j, 1u << 20) && j.isArray()) return j;
+    return Json::array();
+}
+}
+void Updater_HistoryAdd(const std::string& from, const std::string& to, const std::string& result, const std::string& detail) {
+    std::lock_guard<std::mutex> lk(g_histMx);
+    Json old = LoadHistory(), neu = Json::array();
+    Json e = Json::object(); e.set("t", static_cast<long long>(std::time(nullptr))); e.set("from", from); e.set("to", to); e.set("result", result);
+    e.set("detail", TruncateUtf8(detail, 300));
+    neu.push(e);
+    for (size_t i = 0; i < old.size() && neu.size() < 50; ++i) neu.push(old.at(i));   // newest first, capped
+    WriteFileAtomic(DataDir() + L"\\update_history.json", neu.dump());
+}
+Json Updater_History() { std::lock_guard<std::mutex> lk(g_histMx); return LoadHistory(); }
 } // namespace bc
