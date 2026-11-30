@@ -1,4 +1,4 @@
-E:/New folder/BLACK_CORE_v0.4.0_TEST/BLACK_CORE/build/CMakeFiles/BLACK_CORE.dir
-E:/New folder/BLACK_CORE_v0.4.0_TEST/BLACK_CORE/build/CMakeFiles/BLACK_CORE_Launcher.dir
-E:/New folder/BLACK_CORE_v0.4.0_TEST/BLACK_CORE/build/CMakeFiles/ALL_BUILD.dir
-E:/New folder/BLACK_CORE_v0.4.0_TEST/BLACK_CORE/build/CMakeFiles/ZERO_CHECK.dir
+E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE/build/CMakeFiles/BLACK_CORE.dir
+E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE/build/CMakeFiles/BLACK_CORE_Launcher.dir
+E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE/build/CMakeFiles/ALL_BUILD.dir
+E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE/build/CMakeFiles/ZERO_CHECK.dir

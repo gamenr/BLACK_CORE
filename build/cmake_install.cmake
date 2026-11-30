@@ -1,4 +1,4 @@
-# Install script for directory: E:/New folder/BLACK_CORE_v0.4.0_TEST/BLACK_CORE
+# Install script for directory: E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE
 
 # Set the install prefix
 if(NOT DEFINED CMAKE_INSTALL_PREFIX)
@@ -35,7 +35,7 @@ endif()
 string(REPLACE ";" "\n" CMAKE_INSTALL_MANIFEST_CONTENT
        "${CMAKE_INSTALL_MANIFEST_FILES}")
 if(CMAKE_INSTALL_LOCAL_ONLY)
-  file(WRITE "E:/New folder/BLACK_CORE_v0.4.0_TEST/BLACK_CORE/build/install_local_manifest.txt"
+  file(WRITE "E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE/build/install_local_manifest.txt"
      "${CMAKE_INSTALL_MANIFEST_CONTENT}")
 endif()
 if(CMAKE_INSTALL_COMPONENT)
@@ -51,6 +51,6 @@ else()
 endif()
 
 if(NOT CMAKE_INSTALL_LOCAL_ONLY)
-  file(WRITE "E:/New folder/BLACK_CORE_v0.4.0_TEST/BLACK_CORE/build/${CMAKE_INSTALL_MANIFEST}"
+  file(WRITE "E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE/build/${CMAKE_INSTALL_MANIFEST}"
      "${CMAKE_INSTALL_MANIFEST_CONTENT}")
 endif()

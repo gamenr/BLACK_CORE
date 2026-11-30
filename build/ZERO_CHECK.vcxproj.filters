@@ -1,13 +1,13 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
-    <CustomBuild Include="E:\New folder\BLACK_CORE_v0.4.0_TEST\BLACK_CORE\build\CMakeFiles\2e35abf1507c57997dc2eec9f965c86a\generate.stamp.rule">
+    <CustomBuild Include="E:\Work\BLACK_CORE_v0.4.0_TEST\BLACK_CORE\build\CMakeFiles\00d17c21c822ca8c2c6afe48f59ba0cb\generate.stamp.rule">
       <Filter>CMake Rules</Filter>
     </CustomBuild>
   </ItemGroup>
   <ItemGroup>
     <Filter Include="CMake Rules">
-      <UniqueIdentifier>{CE6FFACB-000F-3335-9C65-C35F7B3C3198}</UniqueIdentifier>
+      <UniqueIdentifier>{E440BD78-1185-30A4-895C-78F1D138D88E}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
 </Project>

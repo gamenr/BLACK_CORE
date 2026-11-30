@@ -1,6 +1,6 @@
-^E:\NEW FOLDER\BLACK_CORE_V0.4.0_TEST\BLACK_CORE\BUILD\CMAKEFILES\2E35ABF1507C57997DC2EEC9F965C86A\GENERATE.STAMP.RULE
+^E:\WORK\BLACK_CORE_V0.4.0_TEST\BLACK_CORE\BUILD\CMAKEFILES\00D17C21C822CA8C2C6AFE48F59BA0CB\GENERATE.STAMP.RULE
 setlocal
-"C:\Program Files\CMake\bin\cmake.exe" "-SE:/New folder/BLACK_CORE_v0.4.0_TEST/BLACK_CORE" "-BE:/New folder/BLACK_CORE_v0.4.0_TEST/BLACK_CORE/build" --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file "E:/New folder/BLACK_CORE_v0.4.0_TEST/BLACK_CORE/build/BLACK_CORE.sln"
+"C:\Program Files\CMake\bin\cmake.exe" -SE:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE -BE:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE/build --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE/build/BLACK_CORE.sln
 if %errorlevel% neq 0 goto :cmEnd
 :cmEnd
 endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone

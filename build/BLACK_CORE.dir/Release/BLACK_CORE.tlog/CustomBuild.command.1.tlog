@@ -1,6 +1,6 @@
-^E:\NEW FOLDER\BLACK_CORE_V0.4.0_TEST\BLACK_CORE\CMAKELISTS.TXT
+^E:\WORK\BLACK_CORE_V0.4.0_TEST\BLACK_CORE\CMAKELISTS.TXT
 setlocal
-"C:\Program Files\CMake\bin\cmake.exe" "-SE:/New folder/BLACK_CORE_v0.4.0_TEST/BLACK_CORE" "-BE:/New folder/BLACK_CORE_v0.4.0_TEST/BLACK_CORE/build" --check-stamp-file "E:/New folder/BLACK_CORE_v0.4.0_TEST/BLACK_CORE/build/CMakeFiles/generate.stamp"
+"C:\Program Files\CMake\bin\cmake.exe" -SE:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE -BE:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE/build --check-stamp-file E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE/build/CMakeFiles/generate.stamp
 if %errorlevel% neq 0 goto :cmEnd
 :cmEnd
 endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
