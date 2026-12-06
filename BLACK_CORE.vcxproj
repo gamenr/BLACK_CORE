@@ -12,7 +12,7 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration"><ConfigurationType>Application</ConfigurationType><UseDebugLibraries>false</UseDebugLibraries><PlatformToolset>v143</PlatformToolset><LanguageStandard>stdcpp20</LanguageStandard><CharacterSet>Unicode</CharacterSet></PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration"><ConfigurationType>Application</ConfigurationType><UseDebugLibraries>true</UseDebugLibraries><PlatformToolset>v143</PlatformToolset><LanguageStandard>stdcpp20</LanguageStandard><CharacterSet>Unicode</CharacterSet></PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
-  <ItemGroup><ClCompile Include="src\main.cpp" /><ClCompile Include="src\telemetry.cpp" /><ClCompile Include="src\tweaks.cpp" /></ItemGroup>
+  <ItemGroup><ClCompile Include="src\main.cpp" /><ClCompile Include="src\telemetry.cpp" /><ClCompile Include="src\tweaks.cpp" /><ClCompile Include="src\diagnostics.cpp" /></ItemGroup>
   <ItemGroup><ResourceCompile Include="resources\app.rc" /></ItemGroup>
   <ItemGroup><None Include="web\index.html" /><None Include="web\styles.css" /><None Include="web\app.js" /><None Include="web\i18n.js" /><None Include="web\audio.js" /><None Include="web\vfx.js" /><None Include="packages.config" /></ItemGroup>
   <ItemDefinitionGroup>

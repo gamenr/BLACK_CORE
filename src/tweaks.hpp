@@ -9,5 +9,6 @@ Json Tweaks_Apply(const std::string& id, std::string& err);     // snapshot -> a
 Json Tweaks_Revert(const std::string& id, std::string& err);    // restore the latest applied transaction
 Json Tweaks_RevertAll();
 Json Tweaks_History();
+Json Tweaks_ExportBackup(std::string& err);                  // write a self-checking backup of all transactions to %LOCALAPPDATA%\BLACK_CORE\exports
 int  Tweaks_RecoverPending();                         // startup + manual retry: roll back half-finished transactions; returns how many are still unresolved
 } // namespace bc

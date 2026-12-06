@@ -20,6 +20,7 @@
 #include "util.hpp"
 #include "telemetry.hpp"
 #include "tweaks.hpp"
+#include "diagnostics.hpp"
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -73,6 +74,9 @@ void HandleMessage(const std::string& text) {
     if (cmd == "getTelemetry") { finish(Telemetry_Snapshot()); }
     else if (cmd == "getTweaks") { finish(Tweaks_List()); }
     else if (cmd == "getHistory") { finish(Tweaks_History()); }
+    else if (cmd == "getDiagnostics") { finish(Diagnostics_All()); }
+    else if (cmd == "exportBackup") { Json d = Tweaks_ExportBackup(err); finish(std::move(d)); }
+    else if (cmd == "openExports") { ShellExecuteW(nullptr, L"open", SubDir(L"exports").c_str(), nullptr, nullptr, SW_SHOWNORMAL); finish(Json::object()); }
     else if (cmd == "previewTweak") { Json d = Tweaks_Preview(args.getString("tweak"), err); finish(std::move(d)); }
     else if (cmd == "applyTweak") { Json d = Tweaks_Apply(args.getString("tweak"), err); finish(std::move(d)); }
     else if (cmd == "revertTweak") { Json d = Tweaks_Revert(args.getString("tweak"), err); finish(std::move(d)); }

@@ -3,10 +3,12 @@
 // The ONLY things this file can modify are the registry values / power plan listed in the static catalog below.
 // No string coming from JavaScript is ever used as a registry path, value name or command line.
 #include "tweaks.hpp"
+#include "txstore.hpp"
 #include <powrprof.h>
 #include <vector>
 #include <mutex>
 #include <algorithm>
+#include <memory>
 
 namespace bc {
 namespace {
@@ -145,45 +147,35 @@ std::string SchemeName(const GUID& g) {
 
 // ---------- transaction store ----------
 std::mutex g_mx;
-Json g_hist = Json::array();   // array of tx objects
-bool g_loaded = false;
+std::unique_ptr<TxStore> g_store;   // durable store: checksum + .bak + never overwrites a damaged file
+std::string g_histNote;             // non-empty when history had to be recovered / was unreadable (shown in the UI list)
 unsigned g_counter = 0;
 
 std::wstring HistPath() { return DataDir() + L"\\history.json"; }
 void LoadHist() {
-    if (g_loaded) return;
-    g_loaded = true;
-    std::string txt; Json j;
-    if (ReadFileText(HistPath(), txt) && Json::parse(txt, j, 8u << 20) && j.isArray()) g_hist = j;
-}
-bool SaveHist() {
-    // cap history at 300 entries
-    if (g_hist.size() > 300) { Json n = Json::array(); for (size_t i = g_hist.size() - 300; i < g_hist.size(); ++i) n.push(g_hist.at(i)); g_hist = n; }
-    return WriteFileAtomic(HistPath(), g_hist.dump());
-}
-// Json has no mutable element accessor; rebuild the tx with a new status.
-void SetStatus(const std::string& txid, const char* status) {
-    Json n = Json::array();
-    for (size_t i = 0; i < g_hist.size(); ++i) {
-        const Json& t = g_hist.at(i);
-        if (t.getString("tx") != txid) { n.push(t); continue; }
-        Json u = Json::object();
-        for (size_t k = 0; k < t.keys().size(); ++k) u.set(t.keys()[k], t.valueAt(k));
-        u.set("status", status); n.push(u);
+    if (g_store) return;
+    g_store = std::make_unique<TxStore>(std::filesystem::path(HistPath()));
+    switch (g_store->load()) {
+        case TxStore::LoadResult::RecoveredFromBackup:
+            g_histNote = "HISTORY_RECOVERED_FROM_BACKUP"; Log("history_recovered_from_backup", g_store->lastError); break;
+        case TxStore::LoadResult::Corrupt:
+            // Pending transactions (if any) could not be read: say so loudly instead of silently starting empty.
+            g_histNote = "HISTORY_CORRUPT"; Log("history_corrupt", g_store->lastError); break;
+        default: break;
     }
-    g_hist = n;
 }
+bool SaveHist() { return g_store->save(); }
+void SetStatus(const std::string& txid, const char* status) { g_store->setField(txid, "status", Json(status)); }
 const Json* FindLatest(const std::string& tweak, const char* status) {
-    for (size_t i = g_hist.size(); i-- > 0;) {
-        const Json& t = g_hist.at(i);
-        if (t.getString("tweak") == tweak && t.getString("status") == status) return &t;
-    }
-    return nullptr;
+    int i = g_store->findLatest(tweak, status);
+    return i < 0 ? nullptr : &g_store->at(static_cast<size_t>(i));
 }
 
 bool Restore(const Tweak& t, const Json& tx) {
     bool ok = true;
     const Json* ops = tx.find("ops");
+    // Snapshot must cover every op of the catalog entry; otherwise part of the change cannot be undone.
+    if (!t.ops.empty() && !(ops && ops->isArray() && ops->size() == t.ops.size())) ok = false;
     if (ops && ops->isArray()) {
         for (size_t i = 0; i < ops->size() && i < t.ops.size(); ++i) {
             const Json& s = ops->at(i); const Op& op = t.ops[i];
@@ -232,7 +224,7 @@ Json Tweaks_List() {
         o.set("available", av); o.set("reason", av ? "" : why);
         arr.push(o);
     }
-    out.set("tweaks", arr); out.set("elevated", IsElevated());
+    out.set("tweaks", arr); out.set("elevated", IsElevated()); out.set("historyNote", g_histNote);
     return out;
 }
 
@@ -275,8 +267,8 @@ Json Tweaks_Apply(const std::string& id, std::string& err) {
     tx.set("status", "pending"); tx.set("ops", ops);
     if (t->power) { GUID g{}; if (!GetActiveScheme(g)) { err = "SNAPSHOT_FAILED"; return Json(); } tx.set("powerPrev", GuidStr(g)); }
     const std::string txid = tx.getString("tx");
-    g_hist.push(tx);
-    if (!SaveHist()) { g_hist = [&] { Json n = Json::array(); for (size_t i = 0; i + 1 < g_hist.size(); ++i) n.push(g_hist.at(i)); return n; }(); err = "HISTORY_WRITE_FAILED"; return Json(); }  // write-ahead must succeed
+    g_store->push(tx);
+    if (!SaveHist()) { g_store->popLast(); err = "HISTORY_WRITE_FAILED"; return Json(); }  // write-ahead must succeed
 
     // 2) apply
     bool ok = true;
@@ -292,12 +284,14 @@ Json Tweaks_Apply(const std::string& id, std::string& err) {
 
     if (!ok) {
         if (Restore(*t, tx)) {
-            SetStatus(txid, "failed"); SaveHist();
+            SetStatus(txid, "failed");
+            if (!SaveHist()) Log("history_write_failed", "after rollback of " + txid);   // disk still says pending: safe, recovery will re-verify
             Log("apply_failed_rolled_back", id); err = "APPLY_FAILED"; return Json();
         }
         // Rollback itself failed: some values may still be changed. Keep the transaction "pending"
         // (with its snapshot) so recovery retries it on next launch / via Retry; never claim "failed" here.
-        SaveHist();
+        g_store->setField(txid, "error", Json("ROLLBACK_FAILED"));
+        if (!SaveHist()) Log("history_write_failed", "after failed rollback of " + txid);
         Log("apply_failed_rollback_failed", id); err = "ROLLBACK_FAILED"; return Json();
     }
     SetStatus(txid, "applied"); SaveHist();
@@ -331,8 +325,8 @@ Json Tweaks_RevertAll() {
 Json Tweaks_History() {
     std::lock_guard<std::mutex> lk(g_mx); LoadHist();
     Json arr = Json::array();
-    for (size_t i = g_hist.size(), n = 0; i-- > 0 && n < 50; ++n) {
-        const Json& t = g_hist.at(i); Json o = Json::object();
+    for (size_t i = g_store->size(), n = 0; i-- > 0 && n < 50; ++n) {
+        const Json& t = g_store->at(i); Json o = Json::object();
         o.set("tx", t.getString("tx")); o.set("tweak", t.getString("tweak"));
         o.set("time", t.getNumber("time")); o.set("status", t.getString("status"));
         arr.push(o);
@@ -340,18 +334,44 @@ Json Tweaks_History() {
     Json r = Json::object(); r.set("history", arr); return r;
 }
 
+Json Tweaks_ExportBackup(std::string& err) {
+    std::lock_guard<std::mutex> lk(g_mx); LoadHist();
+    Json txs = Json::array();
+    for (size_t i = 0; i < g_store->size(); ++i) txs.push(g_store->at(i));
+    Json doc = Json::object();
+    doc.set("format", "black_core_backup"); doc.set("version", 1);
+    doc.set("created", static_cast<long long>(std::time(nullptr)));
+    doc.set("checksum", TxStore::checksum(txs.dump()));     // same FNV-1a as the history file: detects truncation/edits
+    Json st = Json::array();
+    for (const auto& t : Catalog()) { Json o = Json::object(); o.set("id", t.id); o.set("applied", IsApplied(t)); st.push(o); }
+    doc.set("states", st); doc.set("txs", txs);
+    const std::wstring dir = SubDir(L"exports");            // separate from the launcher's "backups" folder (program files)
+    const std::wstring file = dir + L"\\history-export-" + std::to_wstring(static_cast<long long>(std::time(nullptr))) + L".json";
+    if (!WriteFileAtomic(file, doc.dump())) { Log("export_failed", Narrow(file)); err = "EXPORT_FAILED"; return Json(); }
+    Log("exported", Narrow(file));
+    Json r = Json::object(); r.set("file", Narrow(file)); r.set("count", static_cast<unsigned long long>(txs.size())); return r;
+}
+
 int Tweaks_RecoverPending() {
     std::lock_guard<std::mutex> lk(g_mx); LoadHist();
     bool changed = false; int unresolved = 0;
-    std::vector<std::string> pend;
-    for (size_t i = 0; i < g_hist.size(); ++i) if (g_hist.at(i).getString("status") == "pending") pend.push_back(g_hist.at(i).getString("tx"));
-    for (const auto& txid : pend) {
-        Json tx; for (size_t i = 0; i < g_hist.size(); ++i) if (g_hist.at(i).getString("tx") == txid) tx = g_hist.at(i);
+    for (const auto& txid : g_store->withStatus("pending")) {
+        int idx = g_store->indexOf(txid); if (idx < 0) continue;
+        Json tx = g_store->at(static_cast<size_t>(idx));          // copy: store is mutated below
         const Tweak* t = FindTweak(tx.getString("tweak"));
-        if (t && Restore(*t, tx)) { SetStatus(txid, "rolledback"); Log("recovered", txid); changed = true; }
-        else { Log("recover_failed", txid); ++unresolved; }   // stays pending; retried next launch / via Retry (e.g. needs admin)
+        const char* why = nullptr;
+        if (!t) why = "UNKNOWN_TWEAK";                            // tweak removed/renamed in this build: cannot undo automatically
+        else if (!Restore(*t, tx)) why = "RESTORE_FAILED";        // e.g. needs admin
+        if (!why) {
+            SetStatus(txid, "rolledback"); g_store->setField(txid, "error", Json("")); Log("recovered", txid); changed = true;
+        } else {
+            // stays pending (never hide a possibly half-applied change); record why + how often we tried
+            g_store->setField(txid, "error", Json(why));
+            g_store->setField(txid, "attempts", Json(static_cast<int>(tx.getNumber("attempts")) + 1));
+            Log("recover_failed", txid + " " + why); ++unresolved; changed = true;
+        }
     }
-    if (changed) SaveHist();
+    if (changed && !SaveHist()) Log("history_write_failed", "after recovery");
     return unresolved;
 }
 

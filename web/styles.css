@@ -230,3 +230,14 @@ footer{display:flex;justify-content:space-between;padding:26px 0 4px;font:500 9p
 /* system card wide, two-column key/values */
 .card.wide{margin-bottom:14px}.card.wide .kv{grid-template-columns:1fr 1fr;column-gap:40px}
 @media (max-width:1180px){.card.wide .kv{grid-template-columns:1fr}}
+
+/* diagnostics: services table (4 columns) */
+.table.svc .trow{grid-template-columns:140px 1fr 100px 110px}
+.table.svc .sub{display:block;margin-top:3px;font-size:11px;color:var(--g50);word-break:break-word}
+@media (max-width:900px){.table.svc .trow{grid-template-columns:110px 1fr 80px 90px}}
+#page-diagnostics>.btn-row{margin:0 0 14px}
+
+/* fix: let the content column shrink to the window so .scroll can actually scroll (flex/grid items default to min-height:auto) */
+.app{grid-template-rows:minmax(0,1fr)}
+main{min-height:0}
+.scroll{min-height:0}

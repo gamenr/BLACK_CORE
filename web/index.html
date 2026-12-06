@@ -30,7 +30,8 @@
       <button class="nav-item" data-page="network"><i>⌁</i><span data-i18n="nav.network">Network</span><b>04</b></button>
       <button class="nav-item" data-page="backup"><i>⟲</i><span data-i18n="nav.backup">Backup & Restore</span><b>05</b></button>
       <button class="nav-item" data-page="gaming"><i>△</i><span data-i18n="nav.gaming">Gaming</span><b>06</b></button>
-      <button class="nav-item" data-page="settings"><i>◫</i><span data-i18n="nav.settings">Settings</span><b>07</b></button>
+      <button class="nav-item" data-page="diagnostics"><i>◇</i><span data-i18n="nav.diagnostics">Diagnostics</span><b>07</b></button>
+      <button class="nav-item" data-page="settings"><i>◫</i><span data-i18n="nav.settings">Settings</span><b>08</b></button>
     </nav>
     <div class="side-bottom"><div class="engine"><span class="pulse"></span><div><strong>ENGINE ONLINE</strong><small id="engineSub">Native bridge</small></div></div>
       <div class="ver">BLACK//CORE <span>v0.4.0</span></div></div>
@@ -106,7 +107,7 @@
       <section class="page" id="page-backup">
         <div class="ptitle"><div class="eyebrow"><i></i><span data-i18n="bk.eyebrow">MODULE 05</span></div><h1><span data-i18n="bk.h1a">Backup</span> <em data-i18n="bk.h1b">& restore.</em></h1><p data-i18n="bk.sub"></p></div>
         <article class="card"><div class="phead"><div><div class="eyebrow">AUDIT TRAIL</div><h3 data-i18n="bk.history">Transaction history</h3></div>
-          <div class="btn-row"><button class="btn ghost" id="logsBtn" data-i18n="bk.logs">OPEN LOG FOLDER</button><button class="btn" id="revertAllBtn" data-i18n="bk.revertAll">REVERT ALL</button></div></div>
+          <div class="btn-row"><button class="btn ghost" id="exportBtn" data-i18n="bk.export">EXPORT BACKUP</button><button class="btn ghost" id="openExportsBtn" data-i18n="bk.openExports">OPEN EXPORTS</button><button class="btn ghost" id="logsBtn" data-i18n="bk.logs">OPEN LOG FOLDER</button><button class="btn" id="revertAllBtn" data-i18n="bk.revertAll">REVERT ALL</button></div></div>
           <div class="table" id="histTable"></div></article>
         <div class="notice"><span>i</span><p data-i18n="bk.note"></p></div>
       </section>
@@ -120,6 +121,19 @@
           <div class="road"><span>03</span><strong data-i18n="gm.i3"></strong><b data-i18n="gm.planned"></b></div>
           <div class="road"><span>04</span><strong data-i18n="gm.i4"></strong><b data-i18n="gm.planned"></b></div>
         </article>
+      </section>
+
+      <!-- DIAGNOSTICS (read-only) -->
+      <section class="page" id="page-diagnostics">
+        <div class="ptitle"><div class="eyebrow"><i></i><span data-i18n="dg.eyebrow">MODULE 07 / DIAGNOSTICS</span></div><h1><span data-i18n="dg.h1a">System</span> <em data-i18n="dg.h1b">diagnostics.</em></h1><p data-i18n="dg.sub"></p></div>
+        <div class="btn-row"><button class="btn ghost" id="diagRefresh" data-i18n="dg.refresh">REFRESH</button></div>
+        <div class="grid2">
+          <article class="card"><div class="phead"><div><div class="eyebrow">WINDOWS</div><h3 data-i18n="dg.compat">Compatibility</h3></div></div><dl class="kv" id="diagCompat"></dl></article>
+          <article class="card"><div class="phead"><div><div class="eyebrow">CPU</div><h3 data-i18n="dg.cpu">Processor &amp; scheduling</h3></div></div><dl class="kv" id="diagCpu"></dl></article>
+          <article class="card"><div class="phead"><div><div class="eyebrow">GPU</div><h3 data-i18n="dg.gpu">Graphics &amp; power</h3></div></div><dl class="kv" id="diagGpu"></dl></article>
+        </div>
+        <article class="card wide"><div class="phead"><div><div class="eyebrow">SERVICES</div><h3 data-i18n="dg.services">Services (read-only)</h3></div></div><div class="table svc" id="diagSvc"></div></article>
+        <div class="notice"><span>i</span><p data-i18n="dg.note"></p></div>
       </section>
 
       <!-- SETTINGS -->

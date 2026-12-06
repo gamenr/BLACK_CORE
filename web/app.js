@@ -64,6 +64,17 @@ const Mock = (() => {
     case "getHistory": return reply(true, { history: hist.slice(0, 50) });
     case "ping": { const s = Array.from({ length: 10 }, () => 12 + Math.random() * 9); return reply(true, { target: ["1.1.1.1", "8.8.8.8", "9.9.9.9"][a.target | 0], sent: 10, lost: 0, samples: s, min: Math.min(...s), avg: s.reduce((x, y) => x + y) / 10, max: Math.max(...s), jitter: 2.4 }); }
     case "recover": return reply(true, { unresolved: 0 });
+    case "getDiagnostics": return reply(true, {
+      compat: { detected: true, major: 10, build: 26200, ubr: 6899, displayVersion: "25H2", edition: "Professional", product: "Windows 11 Pro", family: "Windows 11", supportedOs: true, hagsOsSupported: true, arch: "x64", elevated },
+      cpu: { name: "Preview CPU 8-Core Processor", ratedMhz: 3600, logical: 16, groups: 1, cpuSets: { count: 16, cores: 8, parked: 0, efficiencyClasses: 1, hybrid: false },
+        clock: { avgMhz: 3580, peakMhz: 4700, maxMhz: 3600, limitMhz: 3600 }, power: { plan: "Balanced", boostMode: { ac: 2, dc: 1 }, minState: { ac: 5, dc: 5 }, maxState: { ac: 100, dc: 100 } },
+        scheduling: { win32PrioritySeparation: 2, systemResponsiveness: 20, networkThrottlingIndex: -1 } },
+      gpu: { adapters: [{ name: "Preview GPU 12GB", vendor: "NVIDIA", vramGb: 12, driver: "32.0.15.6094" }], nvidiaDetected: true, hwSchMode: -1, power: { plan: "Balanced", pcieLinkState: { ac: 1, dc: 2 } } },
+      services: { services: [{ name: "SysMain", display: "SysMain", present: true, state: "running", startType: "auto", dependsOn: [], activeDependents: [] },
+        { name: "DiagTrack", display: "Connected User Experiences and Telemetry", present: true, state: "running", startType: "auto", delayed: false, dependsOn: ["RpcSs"], activeDependents: [] },
+        { name: "WSearch", display: "Windows Search", present: true, state: "running", startType: "auto", delayed: true, dependsOn: ["RPCSS"], activeDependents: [] }] } });
+    case "exportBackup": return reply(true, { file: "C:\\Users\\you\\AppData\\Local\\BLACK_CORE\\exports\\history-export-preview.json", count: hist.length });
+    case "openExports": return reply(true, {});
     case "relaunchAdmin": return reply(false, null, "ELEVATION_CANCELLED");
     case "openLogs": return reply(true, {});
     default: return reply(false, null, "UNKNOWN_COMMAND");
@@ -118,7 +129,8 @@ async function runChange(id, revert) {
 
 /* ---------------- tweak cards ---------------- */
 let tweakData = { tweaks: [], elevated: false };
-async function loadTweaks() { try { tweakData = await rpc("getTweaks"); renderTweaks(); } catch (e) { toast(errText(e), true); } }
+let warnedHist = false;
+async function loadTweaks() { try { tweakData = await rpc("getTweaks"); renderTweaks(); if (tweakData.historyNote && !warnedHist) { warnedHist = true; const k = "warn." + tweakData.historyNote; if (has(k)) toast(T(k), true); } } catch (e) { toast(errText(e), true); } }
 function renderTweaks() {
   const perf = $("#tweaksPerf"), pol = $("#tweaksPolicy"); perf.replaceChildren(); pol.replaceChildren();
   let ip = 0, iq = 0;
@@ -171,6 +183,58 @@ async function loadHistory() {
       r.appendChild(el("span", "", has("tw." + h.tweak + ".name") ? T("tw." + h.tweak + ".name") : h.tweak));
       r.appendChild(el("span", "status " + h.status, T("status." + h.status).toUpperCase())); t.appendChild(r); });
   } catch (e) { /* ignore */ }
+}
+
+/* ---------------- diagnostics (read-only) ---------------- */
+async function loadDiagnostics() {
+  try { renderDiagnostics(await rpc("getDiagnostics", {}, 20000)); } catch (e) { toast(T("dg.loadFail"), true); }
+}
+function dgFill(id, rows) { const dl = $(id); dl.replaceChildren(); rows.forEach(r => dl.appendChild(kv(r[0], r[1]))); }
+function dgPair(p, fmt) { if (!p || (p.ac < 0 && p.dc < 0)) return T("dg.na"); const f = v => v < 0 ? "—" : fmt(v); return `AC ${f(p.ac)} · DC ${f(p.dc)}`; }
+function dgNum(v) { return v < 0 ? T("dg.default") : String(v); }
+function renderDiagnostics(d) {
+  const yn = v => v ? T("dg.yes") : T("dg.no"), c = d.compat, p = d.cpu, g = d.gpu;
+  if (c && !c.error) dgFill("#diagCompat", [
+    [T("dg.family"), `${c.family}${c.displayVersion ? " " + c.displayVersion : ""}`], [T("dg.build"), `${c.build}${c.ubr >= 0 ? "." + c.ubr : ""}`],
+    [T("dg.edition"), c.edition || c.product || "—"], [T("dg.arch"), c.arch], [T("dg.supportedOs"), yn(c.supportedOs)], [T("dg.hagsOs"), yn(c.hagsOsSupported)], [T("ov.access"), c.elevated ? T("top.admin") : T("top.standard")]]);
+  else dgFill("#diagCompat", [[T("dg.compat"), T("dg.sectionFail")]]);
+  if (p && !p.error) {
+    const cs = p.cpuSets || {}, ck = p.clock || {}, pw = p.power || {}, sc = p.scheduling || {};
+    dgFill("#diagCpu", [
+      [T("dg.cpuName"), p.name || "—"], [T("dg.logical"), `${p.logical}${p.groups > 1 ? " · " + p.groups + " groups" : ""}`],
+      [T("dg.cpuSets"), cs.count != null ? `${cs.count} · ${cs.cores} cores · ${T("dg.parked")}: ${cs.parked}` : T("dg.na")],
+      [T("dg.layout"), cs.count != null ? (cs.hybrid ? T("dg.hybrid") : T("dg.uniform")) : T("dg.na")],
+      [T("dg.clock"), ck.avgMhz != null ? `${ck.avgMhz} / ${ck.peakMhz} / ${ck.maxMhz} MHz` : T("dg.na")],
+      [T("dg.plan"), pw.plan || "—"],
+      [T("dg.boost"), dgPair(pw.boostMode, v => has("dg.boost" + v) ? T("dg.boost" + v) : String(v))],
+      [T("dg.minmax"), pw.minState ? `${dgPair(pw.minState, v => v + "%")}  ▸  ${dgPair(pw.maxState, v => v + "%")}` : T("dg.na")],
+      [T("dg.prio"), dgNum(sc.win32PrioritySeparation)], [T("dg.resp"), dgNum(sc.systemResponsiveness)], [T("dg.throttle"), dgNum(sc.networkThrottlingIndex)]]);
+  } else dgFill("#diagCpu", [[T("dg.cpu"), T("dg.sectionFail")]]);
+  if (g && !g.error) {
+    const rows = [];
+    (g.adapters || []).forEach(a => { rows.push([T("dg.gpuAdapter"), `${a.name} · ${a.vendor} · ${a.vramGb.toFixed(1)} GB`]); if (a.driver) rows.push([T("dg.driver"), a.driver]); });
+    if (!rows.length) rows.push([T("dg.gpuAdapter"), T("dg.noGpu")]);
+    rows.push([T("dg.hags"), g.hwSchMode === 2 ? T("hags.on") : g.hwSchMode === 1 ? T("hags.off") : T("hags.default")]);
+    rows.push([T("dg.pcie"), dgPair(g.power && g.power.pcieLinkState, v => has("dg.pcie" + v) ? T("dg.pcie" + v) : String(v))]);
+    rows.push([T("dg.nvidia"), yn(g.nvidiaDetected)]);
+    dgFill("#diagGpu", rows);
+  } else dgFill("#diagGpu", [[T("dg.gpu"), T("dg.sectionFail")]]);
+  const t = $("#diagSvc"); t.replaceChildren();
+  const hd = el("div", "trow thead"); [T("dg.svName"), T("dg.svDetail"), T("dg.svState"), T("dg.svStart")].forEach(x => hd.appendChild(el("span", "", x))); t.appendChild(hd);
+  const list = (d.services && d.services.services) || [];
+  if (!list.length) t.appendChild(el("div", "empty", T("dg.sectionFail")));
+  list.forEach(s => {
+    const r = el("div", "trow"); r.appendChild(el("span", "mono", s.name));
+    const det = el("span", "", s.display || (s.note === "not_installed" ? T("dg.notInstalled") : s.note === "query_denied" ? T("dg.queryDenied") : "—"));
+    const bits = [];
+    if (s.dependsOn && s.dependsOn.length) bits.push(`${T("dg.needs")}: ${s.dependsOn.join(", ")}`);
+    if (s.activeDependents && s.activeDependents.length) bits.push(`${T("dg.dependents")}: ${s.activeDependents.join(", ")}`);
+    if (bits.length) det.appendChild(el("span", "sub", bits.join(" · ")));
+    r.appendChild(det);
+    r.appendChild(el("span", "", T("dg.st." + (s.state || "unknown"))));
+    r.appendChild(el("span", "", s.startType ? T("dg.sv." + s.startType) + (s.delayed ? " (" + T("dg.delayed") + ")" : "") : "—"));
+    t.appendChild(r);
+  });
 }
 
 /* ---------------- telemetry ---------------- */
@@ -288,7 +352,7 @@ function go(page) {
   $$(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.page === page));
   $$(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + page));
   $("#crumb").textContent = T("nav." + page).toUpperCase(); $("#scroll").scrollTop = 0; SFX.play("nav");
-  if (page === "performance" || page === "policy") loadTweaks(); if (page === "backup") loadHistory(); if (page === "network") renderAdapters(); if (page === "overview") drawChart();
+  if (page === "performance" || page === "policy") loadTweaks(); if (page === "backup") loadHistory(); if (page === "diagnostics") loadDiagnostics(); if (page === "network") renderAdapters(); if (page === "overview") drawChart();
 }
 
 /* ---------------- settings UI ---------------- */
@@ -317,6 +381,9 @@ function bindSettings() {
 function bind() {
   $("#nav").onclick = e => { const b = e.target.closest(".nav-item"); if (b) go(b.dataset.page); };
   $("#adminBtn").onclick = async () => { if (lastTel && lastTel.elevated) return; try { await rpc("relaunchAdmin"); } catch (e) { toast(errText(e), true); } };
+  $("#diagRefresh").onclick = () => loadDiagnostics();
+  $("#openExportsBtn").onclick = async () => { try { await rpc("openExports"); } catch (e) { toast(errText(e), true); } };
+  $("#exportBtn").onclick = async () => { try { const r = await rpc("exportBackup", {}, 20000); toast(T("toast.exported", { n: r.count })); } catch (e) { toast(errText(e), true); } };
   $("#logsBtn").onclick = async () => { try { await rpc("openLogs"); toast(T("toast.logs")); } catch (e) { toast(errText(e), true); } };
   $("#revertAllBtn").onclick = async () => {
     const ok = await confirmModal({ kind: T("bk.revertAll"), title: T("bk.revertAll"), desc: T("bk.note"), risk: 0, okKey: "md.confirmRevert" }); if (!ok) return;
