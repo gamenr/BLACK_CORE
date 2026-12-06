@@ -1,0 +1,39 @@
+#include "bridge.hpp"
+#include "tweaks.hpp"
+#include "diagnostics.hpp"
+#include "network.hpp"
+#include "bench.hpp"
+#include "profiles.hpp"
+#include <shellapi.h>
+
+namespace bc {
+
+bool Bridge_Sync(const std::string& cmd, const Json& args, Json& data, std::string& err, bool& handled) {
+    handled = true;
+    // Registry / Group Policy / Services / Compatibility
+    if (cmd == "getCatalog")            { data = Tweaks_Catalog(); return true; }
+    else if (cmd == "getPolicyCatalog") { data = Tweaks_PolicyCatalog(); return true; }
+    else if (cmd == "getCompat")        { data = Diag_Compat(); return true; }
+    else if (cmd == "getServices")      { data = Diag_Services(); return true; }
+    // Network (DNS benchmark is async and lives in main.cpp)
+    else if (cmd == "getNetwork")       { data = Net_Diagnostics(); return true; }
+    // Backup / Recovery
+    else if (cmd == "getRecovery")      { data = Tweaks_RecoveryStatus(); return true; }
+    else if (cmd == "listBackups")      { data = Backup_List(); return true; }
+    else if (cmd == "inspectBackup")    { data = Backup_Inspect(args.getString("name"), err); return true; }
+    else if (cmd == "restoreBackup")    { data = Backup_Restore(args.getString("name"), err); return true; }
+    // Benchmark
+    else if (cmd == "benchCaptures")    { data = Bench_Captures(); return true; }
+    else if (cmd == "benchAnalyze")     { data = Bench_Analyze(args.getString("file"), args.getString("label"), err); return true; }
+    else if (cmd == "benchRuns")        { data = Bench_Runs(); return true; }
+    else if (cmd == "benchCompare")     { data = Bench_Compare(args.getString("a"), args.getString("b"), err); return true; }
+    else if (cmd == "openCaptures")     { ShellExecuteW(nullptr, L"open", SubDir(L"captures").c_str(), nullptr, nullptr, SW_SHOWNORMAL); data = Json::object(); return true; }
+    // Gaming profiles
+    else if (cmd == "getProfiles")      { data = Profile_List(); return true; }
+    else if (cmd == "previewProfile")   { data = Profile_Preview(args.getString("profile"), args.getBool("optional"), err); return true; }
+    else if (cmd == "applyProfile")     { data = Profile_Apply(args.getString("profile"), args.getBool("optional"), err); return true; }
+    else if (cmd == "revertProfile")    { data = Profile_Revert(args.getString("profile"), err); return true; }
+    handled = false; return true;
+}
+
+} // namespace bc

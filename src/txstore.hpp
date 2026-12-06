@@ -2,7 +2,7 @@
 //  * atomic save (temp file + rename), previous good file kept as <file>.bak
 //  * FNV-1a checksum over the transaction list; mismatch => treated as corrupt
 //  * a corrupt file is NEVER overwritten: it is renamed to <file>.corrupt-<time> and the .bak is tried
-//  * pruning only ever removes finished entries (reverted / failed / rolledback); applied + pending are kept forever
+//  * pruning only ever removes finished entries (reverted / failed / rolledback / finished); applied + pending are kept forever
 #pragma once
 #include "json.hpp"
 #include <filesystem>
@@ -115,7 +115,7 @@ private:
         size_t drop = txs_.size() - kMaxEntries; Json keep = Json::array();
         for (size_t i = 0; i < txs_.size(); ++i) {
             const Json& t = txs_.at(i); const std::string st = t.getString("status");
-            const bool finished = (st == "reverted" || st == "failed" || st == "rolledback");
+            const bool finished = (st == "reverted" || st == "failed" || st == "rolledback" || st == "finished");   // "finished" = completed benchmark runs
             if (drop > 0 && finished) { --drop; continue; }
             keep.push(t);
         }

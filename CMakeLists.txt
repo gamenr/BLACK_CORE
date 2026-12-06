@@ -18,6 +18,7 @@ endif()
 
 add_executable(BLACK_CORE WIN32
   src/main.cpp src/telemetry.cpp src/tweaks.cpp src/diagnostics.cpp
+  src/network.cpp src/bench.cpp src/profiles.cpp src/bridge.cpp
   resources/app.rc resources/app.manifest)
 target_include_directories(BLACK_CORE PRIVATE "${WEBVIEW2_PACKAGE_DIR}/build/native/include")
 target_link_directories(BLACK_CORE PRIVATE "${WEBVIEW2_PACKAGE_DIR}/build/native/x64")

@@ -21,6 +21,8 @@
 #include "telemetry.hpp"
 #include "tweaks.hpp"
 #include "diagnostics.hpp"
+#include "network.hpp"
+#include "bridge.hpp"
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -35,6 +37,7 @@ HWND g_hwnd = nullptr;
 ComPtr<ICoreWebView2Controller> g_controller;
 ComPtr<ICoreWebView2> g_webview;
 std::atomic<bool> g_pingBusy{ false };
+std::atomic<bool> g_dnsBusy{ false };
 
 bool StartsWith(const std::wstring& s, const wchar_t* prefix) { return s.rfind(prefix, 0) == 0; }
 
@@ -105,7 +108,22 @@ void HandleMessage(const std::string& text) {
             if (!g_hwnd || !PostMessageW(g_hwnd, WM_APP_RESULT, 0, reinterpret_cast<LPARAM>(s))) delete s;
         }).detach();
     }
-    else { Log("unknown_cmd", cmd); err = "UNKNOWN_COMMAND"; finish(Json()); }
+    else if (cmd == "dnsBenchmark") {          // ~10-20 s of network I/O: worker thread, result posted back like "ping"
+        bool expected = false;
+        if (!g_dnsBusy.compare_exchange_strong(expected, true)) { err = "BUSY"; finish(Json()); return; }
+        std::thread([id] {
+            Json d = Net_DnsBenchmark();
+            auto* s = new std::wstring(Widen(Reply(id, true, std::move(d)).dump()));
+            g_dnsBusy = false;
+            if (!g_hwnd || !PostMessageW(g_hwnd, WM_APP_RESULT, 0, reinterpret_cast<LPARAM>(s))) delete s;
+        }).detach();
+    }
+    else {
+        Json d; bool handled = false;
+        Bridge_Sync(cmd, args, d, err, handled);
+        if (handled) finish(std::move(d));
+        else { Log("unknown_cmd", cmd); err = "UNKNOWN_COMMAND"; finish(Json()); }
+    }
 }
 
 // ---------- WebView2 ----------

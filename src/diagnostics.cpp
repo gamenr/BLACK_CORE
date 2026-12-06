@@ -1,5 +1,7 @@
 // Read-only diagnostics for the Diagnostics page. Every function only QUERIES Windows.
 #include "diagnostics.hpp"
+#include "diaglogic.hpp"
+#include "compat.hpp"
 #include <dxgi.h>
 #include <powrprof.h>
 #include <winsvc.h>
@@ -94,6 +96,7 @@ Json Diag_Compat() {
     SYSTEM_INFO si{}; GetNativeSystemInfo(&si);
     o.set("arch", si.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_AMD64 ? "x64" : (si.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_ARM64 ? "arm64" : "other"));
     o.set("elevated", IsElevated());
+    o.set("report", CompatReport(GetBuildInfo()));        // per-tweak support, gpedit availability
     return o;
 }
 
@@ -154,11 +157,88 @@ Json Diag_Cpu() {
     sc.set("win32PrioritySeparation", DwOr(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\PriorityControl", L"Win32PrioritySeparation"));
     sc.set("systemResponsiveness", DwOr(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile", L"SystemResponsiveness"));
     sc.set("networkThrottlingIndex", DwOr(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile", L"NetworkThrottlingIndex"));
+    sc.set("prioritySeparationDecoded", DecodePrioritySeparation(sc.getNumber("win32PrioritySeparation", -1) < 0 ? -1 : static_cast<int>(sc.getNumber("win32PrioritySeparation"))));
     o.set("scheduling", sc);
+    {
+        auto boost = pw.find("boostMode"); const long long b = boost ? static_cast<long long>(boost->getNumber("ac", -1)) : -1;
+        pw.set("boostModeName", b >= 0 ? BoostModeName(b) : "unavailable");
+        const Json* mn = pw.find("minState"); const Json* mx = pw.find("maxState"); const Json* cs = o.find("cpuSets");
+        o.set("power", pw);
+        o.set("findings", CpuFindings(b, mn ? static_cast<long long>(mn->getNumber("ac", -1)) : -1, mx ? static_cast<long long>(mx->getNumber("ac", -1)) : -1,
+            static_cast<int>(sc.getNumber("systemResponsiveness", -1)), static_cast<int>(sc.getNumber("networkThrottlingIndex", -1)),
+            static_cast<int>(sc.getNumber("win32PrioritySeparation", -1)), cs ? static_cast<int>(cs->getNumber("parked")) : 0, cs ? static_cast<int>(cs->getNumber("cores")) : 0));
+    }
     return o;
 }
 
 // ================= GPU =================
+namespace {
+// NVML is loaded dynamically from System32 / the NVIDIA install dir by FULL path (never from the app folder: no DLL planting).
+struct Nvml {
+    typedef int (*FInit)(); typedef int (*FShut)(); typedef int (*FCount)(unsigned*); typedef int (*FHandle)(unsigned, void**);
+    typedef int (*FName)(void*, char*, unsigned); typedef int (*FU32)(void*, unsigned*); typedef int (*FClock)(void*, int, unsigned*);
+    typedef int (*FTemp)(void*, int, unsigned*); typedef int (*FPState)(void*, int*); typedef int (*FThrottle)(void*, unsigned long long*);
+    typedef int (*FDrv)(char*, unsigned);
+    struct Util { unsigned gpu, memory; }; typedef int (*FUtil)(void*, Util*);
+    HMODULE mod = nullptr;
+    FInit init = nullptr; FShut shut = nullptr; FCount count = nullptr; FHandle handle = nullptr; FName name = nullptr; FU32 power = nullptr, limit = nullptr;
+    FClock clock = nullptr, maxClock = nullptr; FTemp temp = nullptr; FPState pstate = nullptr; FThrottle throttle = nullptr; FDrv drv = nullptr; FUtil util = nullptr;
+    bool load() {
+        wchar_t sys[MAX_PATH]{}; if (!GetSystemDirectoryW(sys, MAX_PATH)) return false;
+        const std::wstring cands[2] = { std::wstring(sys) + L"\\nvml.dll", L"C:\\Program Files\\NVIDIA Corporation\\NVSMI\\nvml.dll" };
+        for (const auto& c : cands) {
+            if (GetFileAttributesW(c.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+            mod = LoadLibraryExW(c.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS | LOAD_LIBRARY_SEARCH_SYSTEM32);
+            if (mod) break;
+        }
+        if (!mod) return false;
+        auto fn = [&](const char* n) { return reinterpret_cast<void*>(GetProcAddress(mod, n)); };
+        init = reinterpret_cast<FInit>(fn("nvmlInit_v2")); shut = reinterpret_cast<FShut>(fn("nvmlShutdown")); count = reinterpret_cast<FCount>(fn("nvmlDeviceGetCount_v2"));
+        handle = reinterpret_cast<FHandle>(fn("nvmlDeviceGetHandleByIndex_v2")); name = reinterpret_cast<FName>(fn("nvmlDeviceGetName"));
+        power = reinterpret_cast<FU32>(fn("nvmlDeviceGetPowerUsage")); limit = reinterpret_cast<FU32>(fn("nvmlDeviceGetEnforcedPowerLimit"));
+        clock = reinterpret_cast<FClock>(fn("nvmlDeviceGetClockInfo")); maxClock = reinterpret_cast<FClock>(fn("nvmlDeviceGetMaxClockInfo"));
+        temp = reinterpret_cast<FTemp>(fn("nvmlDeviceGetTemperature")); pstate = reinterpret_cast<FPState>(fn("nvmlDeviceGetPerformanceState"));
+        throttle = reinterpret_cast<FThrottle>(fn("nvmlDeviceGetCurrentClocksThrottleReasons")); drv = reinterpret_cast<FDrv>(fn("nvmlSystemGetDriverVersion"));
+        util = reinterpret_cast<FUtil>(fn("nvmlDeviceGetUtilizationRates"));
+        return init && shut && count && handle;
+    }
+    ~Nvml() { if (mod) FreeLibrary(mod); }
+};
+Json NvidiaPower(int& worstPState) {
+    Json o = Json::object(); worstPState = -1; Nvml n;
+    if (!n.load()) { o.set("available", false); o.set("reason", "NVML_NOT_FOUND"); return o; }
+    if (n.init() != 0) { o.set("available", false); o.set("reason", "NVML_INIT_FAILED"); return o; }
+    o.set("available", true);
+    char dv[96]{}; if (n.drv && n.drv(dv, sizeof dv) == 0) o.set("driverVersion", dv);
+    unsigned cnt = 0; Json gpus = Json::array();
+    if (n.count(&cnt) == 0) for (unsigned i = 0; i < cnt && i < 8; ++i) {
+        void* h = nullptr; if (n.handle(i, &h) != 0 || !h) continue;
+        Json g = Json::object(); char nm[96]{}; if (n.name && n.name(h, nm, sizeof nm) == 0) g.set("name", nm);
+        unsigned v = 0; int ps = 0; unsigned long long th = 0; Nvml::Util u{};
+        if (n.power && n.power(h, &v) == 0) g.set("powerW", v / 1000.0);
+        if (n.limit && n.limit(h, &v) == 0) g.set("powerLimitW", v / 1000.0);
+        if (n.clock && n.clock(h, 0, &v) == 0) g.set("graphicsMhz", v);
+        if (n.maxClock && n.maxClock(h, 0, &v) == 0) g.set("graphicsMaxMhz", v);
+        if (n.clock && n.clock(h, 2, &v) == 0) g.set("memoryMhz", v);
+        if (n.temp && n.temp(h, 0, &v) == 0) g.set("tempC", v);
+        if (n.util && n.util(h, &u) == 0) { g.set("gpuUtilPct", u.gpu); g.set("memUtilPct", u.memory); }
+        if (n.pstate && n.pstate(h, &ps) == 0) {
+            g.set("pstate", ps);
+            // an idle GPU legitimately sits in P8; only a busy GPU stuck in a low-power state is worth flagging
+            if (u.gpu >= 50 && ps >= 0 && ps <= 15) worstPState = std::max(worstPState, ps);
+        }
+        if (n.throttle && n.throttle(h, &th) == 0) {
+            Json r = Json::array();
+            if (th & 0x1ULL) r.push(Json("idle")); if (th & 0x2ULL) r.push(Json("app_clock_setting")); if (th & 0x4ULL) r.push(Json("sw_power_cap"));
+            if (th & 0x8ULL) r.push(Json("hw_slowdown")); if (th & 0x20ULL) r.push(Json("sw_thermal")); if (th & 0x40ULL) r.push(Json("hw_thermal")); if (th & 0x80ULL) r.push(Json("hw_power_brake"));
+            g.set("throttleReasons", r);
+        }
+        gpus.push(g);
+    }
+    o.set("devices", gpus); n.shut(); return o;
+}
+}
+
 Json Diag_Gpu() {
     Json o = Json::object(); Json arr = Json::array(); bool nvidia = false;
     IDXGIFactory1* f = nullptr;
@@ -189,6 +269,12 @@ Json Diag_Gpu() {
     Json pw = Json::object(); pw.set("plan", pl.name);
     pw.set("pcieLinkState", PowerPair(pl, kSubPcie, kAspm));   // 0 off, 1 moderate power saving, 2 maximum power saving
     o.set("power", pw);
+    // NVIDIA: read-only power/clock/throttle diagnostics through NVML (driver-provided, no profile is changed)
+    int worstPState = -1;
+    if (nvidia) o.set("nvidia", NvidiaPower(worstPState));
+    const unsigned build = GetBuildInfo().build; const Json* pc = pw.find("pcieLinkState");
+    o.set("findings", GpuFindings(o.getNumber("hwSchMode", -1) < 0 ? -1 : static_cast<int>(o.getNumber("hwSchMode")), build >= 19041,
+        pc ? static_cast<long long>(pc->getNumber("ac", -1)) : -1, nvidia, worstPState));
     return o;
 }
 
@@ -241,6 +327,7 @@ Json Diag_Services() {
             }
         }
         s.set("activeDependents", dependents);
+        s.set("verdict", ServiceVerdict(true, s.getString("state"), dependents.size()));
         CloseServiceHandle(h); arr.push(s);
     }
     CloseServiceHandle(scm);

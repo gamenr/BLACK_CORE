@@ -1,0 +1,10 @@
+#pragma once
+#include "util.hpp"
+namespace bc {
+// Frame-time benchmark: analyses captures (PresentMon / CapFrameX CSV) placed in %LOCALAPPDATA%\BLACK_CORE\captures.
+// The app never injects into or hooks a game. Every run is tagged with the tweaks that were active, so A/B is traceable.
+Json Bench_Captures();                                                                    // files available for analysis
+Json Bench_Analyze(const std::string& file, const std::string& label, std::string& err);  // FPS / 1% low / 0.1% low / frame time, saved as a run
+Json Bench_Runs();                                                                        // saved runs, newest first
+Json Bench_Compare(const std::string& runA, const std::string& runB, std::string& err);   // A/B with noise threshold + tweak diff
+} // namespace bc

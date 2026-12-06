@@ -13,6 +13,7 @@
 #include <ctime>
 #include <mutex>
 #include "json.hpp"
+#include "compat.hpp"
 
 namespace bc {
 
@@ -57,6 +58,23 @@ inline bool IsElevated() {
         CloseHandle(tok);
     }
     return r;
+}
+
+// Windows build + EditionID (cached). build == 0 means "could not be detected".
+inline BuildInfo GetBuildInfo() {
+    static const BuildInfo info = [] {
+        BuildInfo b;
+        typedef LONG (WINAPI* RtlGetVersionFn)(OSVERSIONINFOW*);
+        OSVERSIONINFOW vi{}; vi.dwOSVersionInfoSize = sizeof vi;
+        if (HMODULE nt = GetModuleHandleW(L"ntdll.dll"))
+            if (auto fn = reinterpret_cast<RtlGetVersionFn>(reinterpret_cast<void*>(GetProcAddress(nt, "RtlGetVersion"))))
+                if (fn(&vi) == 0) b.build = static_cast<unsigned>(vi.dwBuildNumber);
+        wchar_t ed[64]{}; DWORD sz = sizeof ed;
+        if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"EditionID", RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, nullptr, ed, &sz) == ERROR_SUCCESS)
+            b.edition = Narrow(ed);
+        return b;
+    }();
+    return info;
 }
 
 // Structured JSON-lines log, size-capped (rotates at 1 MB).
