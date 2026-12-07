@@ -221,7 +221,9 @@ void LoadHist() {
     }
 }
 bool SaveHist() { return g_store->save(); }
-void SetStatus(const std::string& txid, const char* status) { g_store->setField(txid, "status", Json(status)); }
+bool SetStatus(const std::string& txid, const char* status) {
+    return g_store && g_store->setField(txid, "status", Json(status));
+}
 const Json* FindLatest(const std::string& tweak, const char* status) {
     int i = g_store->findLatest(tweak, status);
     return i < 0 ? nullptr : &g_store->at(static_cast<size_t>(i));
@@ -373,8 +375,8 @@ Json Tweaks_Apply(const std::string& id, std::string& err) {
 
     if (!ok) {
         if (Restore(*t, tx)) {
-            SetStatus(txid, "failed");
-            if (!SaveHist()) Log("history_write_failed", "after rollback of " + txid);   // disk still says pending: safe, recovery will re-verify
+            if (!SetStatus(txid, "failed") || !SaveHist())
+                Log("history_write_failed", "after rollback of " + txid);   // disk still says pending: recovery safely retries
             Log("apply_failed_rolled_back", id); err = "APPLY_FAILED"; return Json();
         }
         // Rollback itself failed: some values may still be changed. Keep the transaction "pending"
@@ -383,7 +385,23 @@ Json Tweaks_Apply(const std::string& id, std::string& err) {
         if (!SaveHist()) Log("history_write_failed", "after failed rollback of " + txid);
         Log("apply_failed_rollback_failed", id); err = "ROLLBACK_FAILED"; return Json();
     }
-    SetStatus(txid, "applied"); SaveHist();
+    // Commit the applied state only after the registry changes have been verified.
+    // If this final write fails, immediately restore the snapshot. The durable on-disk
+    // record remains "pending", so startup recovery can safely retry if needed.
+    if (!SetStatus(txid, "applied") || !SaveHist()) {
+        if (Restore(*t, tx)) {
+            SetStatus(txid, "failed");
+            if (!SaveHist()) Log("history_write_failed", "after apply commit rollback of " + txid);
+            Log("apply_commit_failed_rolled_back", id);
+            err = "HISTORY_WRITE_FAILED";
+            return Json();
+        }
+        g_store->setField(txid, "error", Json("ROLLBACK_FAILED_AFTER_HISTORY_WRITE_FAILURE"));
+        if (!SaveHist()) Log("history_write_failed", "after failed apply commit rollback of " + txid);
+        Log("apply_commit_failed_rollback_failed", id);
+        err = "ROLLBACK_FAILED";
+        return Json();
+    }
     Log("applied", id);
     Json res = Json::object(); res.set("id", id); res.set("tx", txid); res.set("reboot", t->reboot); return res;
 }
@@ -395,8 +413,29 @@ Json Tweaks_Revert(const std::string& id, std::string& err) {
     if (!tx) { err = "NOTHING_TO_REVERT"; return Json(); }
     if (NeedsAdmin(*t) && !IsElevated()) { err = "ADMIN_REQUIRED"; return Json(); }
     Json copy = *tx; const std::string txid = copy.getString("tx");
-    if (!Restore(*t, copy)) { Log("revert_failed", id); err = "REVERT_FAILED"; return Json(); }
-    SetStatus(txid, "reverted"); SaveHist(); Log("reverted", id);
+
+    // Write-ahead marker: if the process exits during restoration, recovery will
+    // retry the snapshot restore instead of believing the tweak is still applied.
+    if (!SetStatus(txid, "pending") || !SaveHist()) {
+        SetStatus(txid, "applied");
+        err = "HISTORY_WRITE_FAILED";
+        return Json();
+    }
+
+    if (!Restore(*t, copy)) {
+        g_store->setField(txid, "error", Json("RESTORE_FAILED"));
+        if (!SaveHist()) Log("history_write_failed", "after failed revert of " + txid);
+        Log("revert_failed", id);
+        err = "REVERT_FAILED";
+        return Json(); // leave pending: recovery must retry; never claim the state is known
+    }
+
+    if (!SetStatus(txid, "reverted") || !SaveHist()) {
+        Log("history_write_failed", "after revert of " + txid);
+        err = "HISTORY_WRITE_FAILED"; // durable record remains pending; recovery can safely retry
+        return Json();
+    }
+    Log("reverted", id);
     Json res = Json::object(); res.set("id", id); res.set("reboot", t->reboot); return res;
 }
 
@@ -452,7 +491,8 @@ int Tweaks_RecoverPending() {
         if (!t) why = "UNKNOWN_TWEAK";                            // tweak removed/renamed in this build: cannot undo automatically
         else if (!Restore(*t, tx)) why = "RESTORE_FAILED";        // e.g. needs admin
         if (!why) {
-            SetStatus(txid, "rolledback"); g_store->setField(txid, "error", Json("")); Log("recovered", txid); changed = true;
+            if (!SetStatus(txid, "rolledback")) { ++unresolved; continue; }
+            g_store->setField(txid, "error", Json("")); Log("recovered", txid); changed = true;
         } else {
             // stays pending (never hide a possibly half-applied change); record why + how often we tried
             g_store->setField(txid, "error", Json(why));
