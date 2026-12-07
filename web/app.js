@@ -325,6 +325,54 @@ function buildPingButtons() {
   const row = $("#pingBtns"); row.replaceChildren();
   ["1.1.1.1 · Cloudflare", "8.8.8.8 · Google", "9.9.9.9 · Quad9"].forEach((n, i) => { const b = el("button", "btn ghost", n); b.onclick = () => runPing(i); row.appendChild(b); });
 }
+async function loadNetworkDiagnostics() {
+  const box = $("#networkDetails"); if (!box) return;
+  box.replaceChildren(el("p", "muted", T("nt.loading")));
+  if (!native) { box.replaceChildren(el("p", "muted", T("nt.nativeOnly"))); return; }
+  try {
+    const d = await rpc("getNetwork", {}, 12000); box.replaceChildren();
+    if (d.error) { box.appendChild(el("p", "muted", d.error)); return; }
+    const rows = [];
+    (d.adapters || []).forEach(a => {
+      const dns = (a.dns || []).join(", ") || "—", gw = (a.gateways || []).join(", ") || "—";
+      rows.push([a.name || a.description || a.guid, `${a.up ? T("nt.up") : T("nt.down")} · ${a.type || "—"} · ${a.rxMbps || 0} Mbps`, `RX/TX link: ${a.rxMbps || 0}/${a.txMbps || 0} Mbps · MTU ${a.mtu || "—"} · DHCP ${a.dhcp ? "ON" : "OFF"}`, `Gateway: ${gw}`, `DNS: ${dns}`]);
+    });
+    if (!rows.length) box.appendChild(el("p", "muted", T("nt.noDetails")));
+    rows.forEach(r => { const card = el("div", "net-detail"); card.appendChild(el("strong", "", r[0])); for (let i=1;i<r.length;i++) card.appendChild(el("small", "", r[i])); box.appendChild(card); });
+    const tcp = d.tcp || {}; const tcpCard = el("div", "net-detail"); tcpCard.appendChild(el("strong", "", T("nt.tcpState")));
+    tcpCard.appendChild(el("small", "", `TcpTimedWaitDelay: ${tcp.tcpTimedWaitDelayState === "valid" ? tcp.tcpTimedWaitDelay : tcp.tcpTimedWaitDelayState || "—"} · MaxUserPort: ${tcp.maxUserPortState === "valid" ? tcp.maxUserPort : tcp.maxUserPortState || "—"}`));
+    const firstIf = (tcp.interfaces || [])[0] || {};
+    tcpCard.appendChild(el("small", "", `TCPNoDelay: ${firstIf.tcpNoDelayState || "—"} · TcpAckFrequency: ${firstIf.tcpAckFrequencyState || "—"}`)); box.appendChild(tcpCard);
+  } catch (e) { box.replaceChildren(el("p", "muted", errText(e))); }
+}
+let netMonitorBusy = false; const netHistory = [];
+async function sampleNetworkMonitor() {
+  if (!native || currentPage !== "network" || netMonitorBusy) return; netMonitorBusy = true;
+  try { const r = await rpc("networkMonitor", {}, 12000); if (r.error) throw {code:r.error};
+    const gateways = r.gateways || [], good = gateways.filter(g => g.state === "ok");
+    const avg = good.length ? good.reduce((a,g)=>a+g.avgMs,0)/good.length : null;
+    const loss = good.length ? good.reduce((a,g)=>a+g.lossPercent,0)/good.length : (gateways.length ? 100 : null);
+    const jitter = good.length ? good.reduce((a,g)=>a+g.jitterMs,0)/good.length : null;
+    $("#netDown").textContent = r.rateReady ? Number(r.downloadMbps).toFixed(2) : "…"; $("#netUp").textContent = r.rateReady ? Number(r.uploadMbps).toFixed(2) : "…";
+    $("#netGateway").textContent = avg == null ? "—" : avg.toFixed(1); $("#netLoss").textContent = loss == null ? "—" : loss.toFixed(1); $("#netJitter").textContent = jitter == null ? "—" : jitter.toFixed(1);
+    $("#netLiveState").textContent = "LIVE"; $("#netMonitorNote").textContent = good.length ? (r.rateReady ? "Live sample · " : "Initializing interface counters · ") + good.map(g=>g.gateway).join(", ") : "No gateway ICMP replies. Router may block ICMP; throughput counters remain independent.";
+    netHistory.push({down:r.rateReady?r.downloadMbps:null,up:r.rateReady?r.uploadMbps:null,latency:avg}); if(netHistory.length>60) netHistory.shift(); drawNetworkHistory();
+  } catch(e) { $("#netLiveState").textContent = "ERROR"; $("#netMonitorNote").textContent = errText(e); } finally { netMonitorBusy=false; }
+}
+function drawNetworkHistory() { const c=$("#netHistory"); if(!c)return; const dpr=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*dpr;c.height=h*dpr;const x=c.getContext("2d");x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,w,h);const vals=netHistory.map(v=>v.latency).filter(v=>v!=null);if(vals.length<2)return;const max=Math.max(1,...vals)*1.15;x.beginPath();vals.forEach((v,i)=>{const px=i*w/Math.max(1,vals.length-1),py=h-(v/max)*(h-6)-3;i?x.lineTo(px,py):x.moveTo(px,py)});x.strokeStyle="currentColor";x.lineWidth=1.5;x.stroke(); }
+async function runDnsBenchmark() {
+  const btn = $("#dnsBenchmarkBtn"), box = $("#dnsResults"); if (!btn || !box) return;
+  if (!native) { box.replaceChildren(el("p", "muted", T("nt.nativeOnly"))); return; }
+  btn.disabled = true; box.replaceChildren(el("p", "muted", T("nt.dnsRunning")));
+  try {
+    const r = await rpc("dnsBenchmark", {}, 90000); box.replaceChildren();
+    if (r.error) { box.appendChild(el("p", "muted", r.error)); return; }
+    (r.servers || []).forEach(s => { const row = el("div", "dns-result"); const left = el("div"); left.appendChild(el("strong", "", `${s.label || s.server} · ${s.server}`)); left.appendChild(el("small", "", s.system ? T("nt.systemDns") : T("nt.publicDns"))); const right = el("strong", "", s.ok > 0 ? `${Number(s.medianMs).toFixed(1)} ms` : T("nt.failed")); row.append(left, right); box.appendChild(row); });
+    if (r.fastest && r.fastest.worthSwitching) box.appendChild(el("p", "muted", T("nt.dnsPotential", { name: r.fastest.label, ms: Number(r.fastest.medianMs).toFixed(1) })));
+    box.appendChild(el("p", "muted", T("nt.dnsCaveat")));
+  } catch (e) { box.replaceChildren(el("p", "muted", errText(e))); }
+  finally { btn.disabled = false; }
+}
 async function runPing(i) {
   const btns = $$("#pingBtns .btn"), radar = $("#radar"); btns.forEach(b => b.disabled = true); radar.classList.add("scan"); SFX.play("scan");
   $("#pingOut").replaceChildren(el("div", "muted", T("nt.running")));
@@ -352,7 +400,7 @@ function go(page) {
   $$(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.page === page));
   $$(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + page));
   $("#crumb").textContent = T("nav." + page).toUpperCase(); $("#scroll").scrollTop = 0; SFX.play("nav");
-  if (page === "performance" || page === "policy") loadTweaks(); if (page === "backup") loadHistory(); if (page === "diagnostics") loadDiagnostics(); if (page === "network") renderAdapters(); if (page === "overview") drawChart();
+  if (page === "performance" || page === "policy") loadTweaks(); if (page === "backup") loadHistory(); if (page === "diagnostics") loadDiagnostics(); if (page === "network") { renderAdapters(); loadNetworkDiagnostics(); sampleNetworkMonitor(); } if (page === "overview") drawChart();
 }
 
 /* ---------------- settings UI ---------------- */
@@ -363,7 +411,7 @@ function applySettings() {
   SFX.setMuted(S.muted); SFX.setVolume(S.vol); $("#sndBtn").classList.toggle("muted", S.muted); $("#volRange").value = Math.round(S.vol * 100);
   setSeg("ctlLang", S.lang); setSeg("ctlMotion", S.motion); setSeg("ctlVfx", S.vfx); setSeg("ctlSound", S.muted ? "off" : "on");
   $("#crumb").textContent = T("nav." + currentPage).toUpperCase(); $("#engineSub").textContent = native ? "Native bridge" : "Browser preview";
-  renderTweaks(); loadHistory(); renderAdapters(); buildPingButtons(); if (lastTel) { renderSys(lastTel); applyAdmin(lastTel.elevated); } else applyAdmin(false); drawChart();
+  renderTweaks(); loadHistory(); renderAdapters(); buildPingButtons(); if (currentPage === "network") loadNetworkDiagnostics(); if (lastTel) { renderSys(lastTel); applyAdmin(lastTel.elevated); } else applyAdmin(false); drawChart();
 }
 function bindSettings() {
   $("#ctlLang").onclick = e => { const v = e.target.dataset && e.target.dataset.v; if (v) { S.lang = v; save(); applySettings(); } };
@@ -382,6 +430,8 @@ function bind() {
   $("#nav").onclick = e => { const b = e.target.closest(".nav-item"); if (b) go(b.dataset.page); };
   $("#adminBtn").onclick = async () => { if (lastTel && lastTel.elevated) return; try { await rpc("relaunchAdmin"); } catch (e) { toast(errText(e), true); } };
   $("#diagRefresh").onclick = () => loadDiagnostics();
+  $("#netRefresh").onclick = () => { loadNetworkDiagnostics(); sampleNetworkMonitor(); };
+  $("#dnsBenchmarkBtn").onclick = () => runDnsBenchmark();
   $("#openExportsBtn").onclick = async () => { try { await rpc("openExports"); } catch (e) { toast(errText(e), true); } };
   $("#exportBtn").onclick = async () => { try { const r = await rpc("exportBackup", {}, 20000); toast(T("toast.exported", { n: r.count })); } catch (e) { toast(errText(e), true); } };
   $("#logsBtn").onclick = async () => { try { await rpc("openLogs"); toast(T("toast.logs")); } catch (e) { toast(errText(e), true); } };
@@ -403,7 +453,7 @@ function bind() {
 function init() {
   if (!native) $("#previewTag").hidden = false;
   bind(); VFX.init(); applySettings(); VFX.boot(() => { poll(); });
-  setInterval(poll, 1000); poll(); loadTweaks();
+  setInterval(poll, 1000); setInterval(sampleNetworkMonitor, 2500); poll(); loadTweaks();
 }
 init();
 })();

@@ -100,6 +100,11 @@
               <div class="probe-out" id="pingOut"></div></div>
             <canvas id="pingSpark" class="spark"></canvas></article>
         </div>
+        <div class="grid2 network-extra">
+          <article class="card"><div class="phead"><div><div class="eyebrow">LINK / ROUTING</div><h3 data-i18n="nt.details">Interface details</h3></div><button class="btn ghost" id="netRefresh" data-i18n="nt.refresh">REFRESH</button></div><div id="networkDetails" class="network-details"><p class="muted" data-i18n="nt.loading">Loading network diagnostics…</p></div></article>
+          <article class="card"><div class="phead"><div><div class="eyebrow">DNS / RESOLVER</div><h3 data-i18n="nt.dnsTitle">DNS benchmark</h3></div><button class="btn" id="dnsBenchmarkBtn" data-i18n="nt.dnsRun">RUN BENCHMARK</button></div><div id="dnsResults"><p class="muted" data-i18n="nt.dnsHint">Measures resolver response from this PC. Does not change DNS settings.</p></div></article>
+        </div>
+        <article class="card network-monitor"><div class="phead"><div><div class="eyebrow">LIVE / TELEMETRY</div><h3 data-i18n="nt.monitorTitle">Live network monitor</h3></div><span class="live-dot" id="netLiveState">IDLE</span></div><div class="monitor-stats"><div class="stat"><small>DOWNLOAD</small><strong id="netDown">—</strong><small>Mbps</small></div><div class="stat"><small>UPLOAD</small><strong id="netUp">—</strong><small>Mbps</small></div><div class="stat"><small>GATEWAY AVG</small><strong id="netGateway">—</strong><small>ms</small></div><div class="stat"><small>PACKET LOSS</small><strong id="netLoss">—</strong><small>%</small></div><div class="stat"><small>JITTER</small><strong id="netJitter">—</strong><small>ms</small></div></div><canvas id="netHistory" class="spark net-history"></canvas><p class="muted" id="netMonitorNote" data-i18n="nt.monitorHint">Rates are calculated from interface byte-counter deltas. Gateway ICMP may be blocked by some routers.</p></article>
         <div class="notice"><span>i</span><p data-i18n="nt.note"></p></div>
       </section>
 

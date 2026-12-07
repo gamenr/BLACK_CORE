@@ -15,7 +15,7 @@ bool Bridge_Sync(const std::string& cmd, const Json& args, Json& data, std::stri
     else if (cmd == "getPolicyCatalog") { data = Tweaks_PolicyCatalog(); return true; }
     else if (cmd == "getCompat")        { data = Diag_Compat(); return true; }
     else if (cmd == "getServices")      { data = Diag_Services(); return true; }
-    // Network (DNS benchmark is async and lives in main.cpp)
+    // Network (long-running monitor and DNS benchmark are async in main.cpp)
     else if (cmd == "getNetwork")       { data = Net_Diagnostics(); return true; }
     // Backup / Recovery
     else if (cmd == "getRecovery")      { data = Tweaks_RecoveryStatus(); return true; }

@@ -38,6 +38,7 @@ ComPtr<ICoreWebView2Controller> g_controller;
 ComPtr<ICoreWebView2> g_webview;
 std::atomic<bool> g_pingBusy{ false };
 std::atomic<bool> g_dnsBusy{ false };
+std::atomic<bool> g_netMonitorBusy{ false };
 
 bool StartsWith(const std::wstring& s, const wchar_t* prefix) { return s.rfind(prefix, 0) == 0; }
 
@@ -105,6 +106,16 @@ void HandleMessage(const std::string& text) {
             Json d = Ping_Run(preset);
             auto* s = new std::wstring(Widen(Reply(id, true, std::move(d)).dump()));
             g_pingBusy = false;
+            if (!g_hwnd || !PostMessageW(g_hwnd, WM_APP_RESULT, 0, reinterpret_cast<LPARAM>(s))) delete s;
+        }).detach();
+    }
+    else if (cmd == "networkMonitor") {
+        bool expected = false;
+        if (!g_netMonitorBusy.compare_exchange_strong(expected, true)) { err = "BUSY"; finish(Json()); return; }
+        std::thread([id] {
+            Json d = Net_MonitorSnapshot();
+            auto* s = new std::wstring(Widen(Reply(id, true, std::move(d)).dump()));
+            g_netMonitorBusy = false;
             if (!g_hwnd || !PostMessageW(g_hwnd, WM_APP_RESULT, 0, reinterpret_cast<LPARAM>(s))) delete s;
         }).detach();
     }

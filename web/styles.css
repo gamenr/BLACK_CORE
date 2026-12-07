@@ -151,6 +151,7 @@ h2{font-size:22px;margin:6px 0 8px;font-weight:700}h3{margin:6px 0 0;font-size:1
 .radar.scan b{opacity:1;animation:spin 1.2s linear infinite}
 .probe-out{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 22px;flex:1}.stat small{display:block;font:700 9px var(--mono);letter-spacing:.16em;color:var(--g50)}.stat strong{font:300 21px var(--font);font-variant-numeric:tabular-nums;white-space:nowrap}
 .spark{width:100%;height:64px;margin-top:14px;display:block}
+.network-extra{margin-top:14px}.network-details{display:grid;gap:10px}.net-detail{padding:10px 0;border-bottom:1px solid var(--g20);display:grid;gap:5px}.net-detail strong,.dns-result strong{font-size:12px}.net-detail small,.dns-result small{font-size:10px;color:var(--g50);overflow-wrap:anywhere}.dns-result{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid var(--g20)}.dns-result>div{display:grid;gap:4px}.dns-result>strong{white-space:nowrap;font-variant-numeric:tabular-nums}
 
 /* tables / roadmap / settings */
 .table .trow{display:grid;grid-template-columns:200px 1fr 130px;gap:12px;padding:11px 4px;border-bottom:1px solid var(--g20);font-size:13px;align-items:center}
@@ -241,3 +242,5 @@ footer{display:flex;justify-content:space-between;padding:26px 0 4px;font:500 9p
 .app{grid-template-rows:minmax(0,1fr)}
 main{min-height:0}
 .scroll{min-height:0}
+
+.network-monitor{margin-top:14px}.monitor-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}.monitor-stats .stat{min-width:0}.monitor-stats .stat strong{font-variant-numeric:tabular-nums}.net-history{height:90px;margin-top:12px}.live-dot{font-size:10px;letter-spacing:.12em;color:var(--g50)}@media(max-width:760px){.monitor-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}

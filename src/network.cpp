@@ -5,10 +5,14 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
+#include <icmpapi.h>
+#include <mutex>
+#include <map>
 #include <vector>
 #include <string>
 #include <thread>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <string.h>
 #include <cwchar>
@@ -272,6 +276,71 @@ Json Net_DnsBenchmark() {
         best.set("worthSwitching", sysBest < 1e9 && !arr.at(0).getBool("system") && m < sysBest * 0.8 && sysBest - m >= 3.0);
         out.set("fastest", best);
     }
+    return out;
+}
+
+
+namespace {
+struct CounterSample { ULONG64 inBytes = 0, outBytes = 0; ULONGLONG tick = 0; };
+std::mutex g_monitorMutex;
+std::map<NET_IFINDEX, CounterSample> g_lastCounters;
+
+Json GatewayProbe(const std::string& gateway) {
+    Json out = Json::object(); out.set("gateway", gateway);
+    IN_ADDR dst{}; if (InetPtonA(AF_INET, gateway.c_str(), &dst) != 1) { out.set("state", "unsupported_address"); return out; }
+    HANDLE h = IcmpCreateFile(); if (h == INVALID_HANDLE_VALUE) { out.set("state", "icmp_unavailable"); out.set("win32Error", static_cast<unsigned>(GetLastError())); return out; }
+    std::vector<double> times; unsigned sent = 0, received = 0;
+    char payload[] = "BLACKCORE-NET-MONITOR";
+    for (unsigned i = 0; i < 4; ++i) {
+        ++sent; ICMP_ECHO_REPLY reply{};
+        DWORD n = IcmpSendEcho(h, dst.S_un.S_addr, payload, static_cast<WORD>(sizeof(payload)), nullptr, &reply, sizeof(reply), 900);
+        if (n && reply.Status == IP_SUCCESS) { ++received; times.push_back(static_cast<double>(reply.RoundTripTime)); }
+    }
+    IcmpCloseHandle(h);
+    out.set("sent", static_cast<unsigned>(sent)); out.set("received", static_cast<unsigned>(received)); out.set("lost", static_cast<unsigned>(sent-received));
+    out.set("lossPercent", sent ? 100.0 * (sent-received) / sent : 0.0);
+    if (!times.empty()) {
+        std::sort(times.begin(), times.end()); double sum=0; for(double v:times) sum+=v;
+        out.set("minMs", times.front()); out.set("avgMs", sum/times.size()); out.set("maxMs", times.back());
+        double jitter=0; for(size_t i=1;i<times.size();++i) jitter += std::abs(times[i]-times[i-1]);
+        out.set("jitterMs", times.size()>1 ? jitter/(times.size()-1) : 0.0); out.set("state", "ok");
+    } else out.set("state", "no_reply");
+    return out;
+}
+}
+
+Json Net_MonitorSnapshot() {
+    Json out=Json::object();
+    PMIB_IF_TABLE2 table=nullptr;
+    const NETIO_STATUS status=GetIfTable2(&table);
+    if(status!=NO_ERROR || !table) { out.set("error", "IF_TABLE_FAILED"); out.set("win32Error", static_cast<unsigned>(status)); return out; }
+    ULONG64 rx=0, tx=0; unsigned active=0; const ULONGLONG now=GetTickCount64(); double elapsed=0;
+    {
+        std::lock_guard<std::mutex> lock(g_monitorMutex);
+        std::map<NET_IFINDEX, CounterSample> current;
+        for(ULONG i=0;i<table->NumEntries;++i) {
+            const auto& row=table->Table[i];
+            if(row.InterfaceAndOperStatusFlags.HardwareInterface==0 || row.OperStatus!=IfOperStatusUp || row.Type==IF_TYPE_SOFTWARE_LOOPBACK) continue;
+            ++active; rx += row.InOctets; tx += row.OutOctets;
+            CounterSample c{row.InOctets,row.OutOctets,now}; current[row.InterfaceIndex]=c;
+            auto old=g_lastCounters.find(row.InterfaceIndex);
+            if(old!=g_lastCounters.end() && now>old->second.tick) {
+                const double sec=(now-old->second.tick)/1000.0; elapsed=std::max(elapsed,sec);
+            }
+        }
+        if(elapsed>0) {
+            ULONG64 din=0,dout=0;
+            for(const auto& kv:current) { auto it=g_lastCounters.find(kv.first); if(it!=g_lastCounters.end() && kv.second.inBytes>=it->second.inBytes && kv.second.outBytes>=it->second.outBytes) { din+=kv.second.inBytes-it->second.inBytes; dout+=kv.second.outBytes-it->second.outBytes; } }
+            out.set("downloadMbps", (din*8.0)/(elapsed*1000000.0)); out.set("uploadMbps", (dout*8.0)/(elapsed*1000000.0)); out.set("rateReady", true);
+        } else { out.set("downloadMbps", 0.0); out.set("uploadMbps", 0.0); out.set("rateReady", false); }
+        g_lastCounters.swap(current);
+    }
+    FreeMibTable(table);
+    out.set("activeInterfaces", active); out.set("rxBytes", rx); out.set("txBytes", tx); out.set("sampleTime", static_cast<unsigned long long>(now));
+    ULONG err=NO_ERROR; const auto adapters=EnumAdapters(err); Json gateways=Json::array();
+    for(const auto& a:adapters) if(a.up) for(const auto& g:a.gateways) { if(!IsIpv4(g)) continue; gateways.push(GatewayProbe(g)); if(gateways.size()>=3) break; }
+    out.set("gateways", gateways); if(err!=NO_ERROR) out.set("adapterError", static_cast<unsigned>(err));
+    out.set("note", "Interface byte-counter rates are deltas between samples; first sample initializes counters. ICMP gateway probes may be filtered by the router.");
     return out;
 }
 
