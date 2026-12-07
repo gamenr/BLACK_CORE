@@ -37,6 +37,15 @@ const GUID kHighPerf = { 0x8c5e7fda, 0xe8bf, 0x4a96, { 0x9a, 0x85, 0xa6, 0xe2, 0
 
 const std::vector<Tweak>& Catalog() {
     static const std::vector<Tweak> c = {
+        // Input preferences: documented per-user Control Panel values only. These alter
+        // pointer acceleration / key repeat behaviour; they do NOT claim to reduce hardware latency.
+        { "mouse_accel_off", "input", "setting", 0, false, false, {
+            { HKEY_CURRENT_USER, L"Control Panel\Mouse", L"MouseSpeed", REG_SZ, 0, L"0", false },
+            { HKEY_CURRENT_USER, L"Control Panel\Mouse", L"MouseThreshold1", REG_SZ, 0, L"0", false },
+            { HKEY_CURRENT_USER, L"Control Panel\Mouse", L"MouseThreshold2", REG_SZ, 0, L"0", false } } },
+        { "kbd_repeat_fast", "input", "setting", 0, false, false, {
+            { HKEY_CURRENT_USER, L"Control Panel\Keyboard", L"KeyboardDelay", REG_SZ, 0, L"0", false },
+            { HKEY_CURRENT_USER, L"Control Panel\Keyboard", L"KeyboardSpeed", REG_SZ, 0, L"31", false } } },
         { "game_mode", "performance", "setting", 0, false, false, {
             { HKEY_CURRENT_USER, L"Software\\Microsoft\\GameBar", L"AutoGameModeEnabled", REG_DWORD, 1, nullptr, false },
             { HKEY_CURRENT_USER, L"Software\\Microsoft\\GameBar", L"AllowAutoGameMode", REG_DWORD, 1, nullptr, false } } },

@@ -132,10 +132,10 @@ let tweakData = { tweaks: [], elevated: false };
 let warnedHist = false;
 async function loadTweaks() { try { tweakData = await rpc("getTweaks"); renderTweaks(); if (tweakData.historyNote && !warnedHist) { warnedHist = true; const k = "warn." + tweakData.historyNote; if (has(k)) toast(T(k), true); } } catch (e) { toast(errText(e), true); } }
 function renderTweaks() {
-  const perf = $("#tweaksPerf"), pol = $("#tweaksPolicy"); perf.replaceChildren(); pol.replaceChildren();
-  let ip = 0, iq = 0;
+  const perf = $("#tweaksPerf"), pol = $("#tweaksPolicy"), inp = $("#tweaksInput"); perf.replaceChildren(); pol.replaceChildren(); if (inp) inp.replaceChildren();
+  let ip = 0, iq = 0, ir = 0;
   $("#pendingBanner").hidden = !tweakData.tweaks.some(t => t.pending);
-  tweakData.tweaks.forEach(tw => { const isPol = tw.category === "policy"; (isPol ? pol : perf).appendChild(tweakCard(tw, isPol ? ++iq : ++ip)); });
+  tweakData.tweaks.forEach(tw => { const isPol = tw.category === "policy", isInput = tw.category === "input"; const target = isInput ? inp : (isPol ? pol : perf); if (target) target.appendChild(tweakCard(tw, isInput ? ++ir : (isPol ? ++iq : ++ip))); });
 }
 function tweakCard(tw, n) {
   const c = el("article", "card tw" + (tw.applied ? " is-applied" : "") + (tw.pending ? " is-pending" : ""));
@@ -400,7 +400,7 @@ function go(page) {
   $$(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.page === page));
   $$(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + page));
   $("#crumb").textContent = T("nav." + page).toUpperCase(); $("#scroll").scrollTop = 0; SFX.play("nav");
-  if (page === "performance" || page === "policy") loadTweaks(); if (page === "backup") loadHistory(); if (page === "diagnostics") loadDiagnostics(); if (page === "network") { renderAdapters(); loadNetworkDiagnostics(); sampleNetworkMonitor(); } if (page === "overview") drawChart();
+  if (page === "performance" || page === "policy" || page === "registry") loadTweaks(); if (page === "backup") loadHistory(); if (page === "diagnostics") loadDiagnostics(); if (page === "network") { renderAdapters(); loadNetworkDiagnostics(); sampleNetworkMonitor(); } if (page === "overview") drawChart();
 }
 
 /* ---------------- settings UI ---------------- */

@@ -28,10 +28,11 @@
       <button class="nav-item" data-page="performance"><i>▲</i><span data-i18n="nav.performance">Performance</span><b>02</b></button>
       <button class="nav-item" data-page="policy"><i>⌘</i><span data-i18n="nav.policy">Policy Center</span><b>03</b></button>
       <button class="nav-item" data-page="network"><i>⌁</i><span data-i18n="nav.network">Network</span><b>04</b></button>
-      <button class="nav-item" data-page="backup"><i>⟲</i><span data-i18n="nav.backup">Backup & Restore</span><b>05</b></button>
-      <button class="nav-item" data-page="gaming"><i>△</i><span data-i18n="nav.gaming">Gaming</span><b>06</b></button>
-      <button class="nav-item" data-page="diagnostics"><i>◇</i><span data-i18n="nav.diagnostics">Diagnostics</span><b>07</b></button>
-      <button class="nav-item" data-page="settings"><i>◫</i><span data-i18n="nav.settings">Settings</span><b>08</b></button>
+      <button class="nav-item" data-page="registry"><i>⌘</i><span data-i18n="nav.registry">Registry</span><b>05</b></button>
+      <button class="nav-item" data-page="backup"><i>⟲</i><span data-i18n="nav.backup">Backup & Restore</span><b>06</b></button>
+      <button class="nav-item" data-page="gaming"><i>△</i><span data-i18n="nav.gaming">Gaming</span><b>07</b></button>
+      <button class="nav-item" data-page="diagnostics"><i>◇</i><span data-i18n="nav.diagnostics">Diagnostics</span><b>08</b></button>
+      <button class="nav-item" data-page="settings"><i>◫</i><span data-i18n="nav.settings">Settings</span><b>09</b></button>
     </nav>
     <div class="side-bottom"><div class="engine"><span class="pulse"></span><div><strong>ENGINE ONLINE</strong><small id="engineSub">Native bridge</small></div></div>
       <div class="ver">BLACK//CORE <span>v0.4.0</span></div></div>
@@ -89,6 +90,13 @@
         <div class="tweaks" id="tweaksPolicy"></div>
       </section>
 
+      <!-- REGISTRY / INPUT -->
+      <section class="page" id="page-registry">
+        <div class="ptitle"><div class="eyebrow"><i></i><span data-i18n="rg.eyebrow">MODULE 05 / INPUT</span></div><h1><span data-i18n="rg.h1a">Registry</span> <em data-i18n="rg.h1b">optimizer.</em></h1><p data-i18n="rg.sub">Per-user input preferences with preview and rollback.</p></div>
+        <div class="notice warn"><span>!</span><p data-i18n="rg.notice">These options change pointer acceleration or keyboard repeat behaviour. They do not reduce mouse sensor, USB polling, or hardware input latency. Test one change at a time.</p></div>
+        <div class="tweaks" id="tweaksInput"></div>
+      </section>
+
       <!-- NETWORK -->
       <section class="page" id="page-network">
         <div class="ptitle"><div class="eyebrow"><i></i><span data-i18n="nt.eyebrow">MODULE 04</span></div><h1><span data-i18n="nt.h1a">Network</span> <em data-i18n="nt.h1b">intelligence.</em></h1><p data-i18n="nt.sub"></p></div>
@@ -110,7 +118,7 @@
 
       <!-- BACKUP -->
       <section class="page" id="page-backup">
-        <div class="ptitle"><div class="eyebrow"><i></i><span data-i18n="bk.eyebrow">MODULE 05</span></div><h1><span data-i18n="bk.h1a">Backup</span> <em data-i18n="bk.h1b">& restore.</em></h1><p data-i18n="bk.sub"></p></div>
+        <div class="ptitle"><div class="eyebrow"><i></i><span data-i18n="bk.eyebrow">MODULE 06</span></div><h1><span data-i18n="bk.h1a">Backup</span> <em data-i18n="bk.h1b">& restore.</em></h1><p data-i18n="bk.sub"></p></div>
         <article class="card"><div class="phead"><div><div class="eyebrow">AUDIT TRAIL</div><h3 data-i18n="bk.history">Transaction history</h3></div>
           <div class="btn-row"><button class="btn ghost" id="exportBtn" data-i18n="bk.export">EXPORT BACKUP</button><button class="btn ghost" id="openExportsBtn" data-i18n="bk.openExports">OPEN EXPORTS</button><button class="btn ghost" id="logsBtn" data-i18n="bk.logs">OPEN LOG FOLDER</button><button class="btn" id="revertAllBtn" data-i18n="bk.revertAll">REVERT ALL</button></div></div>
           <div class="table" id="histTable"></div></article>
