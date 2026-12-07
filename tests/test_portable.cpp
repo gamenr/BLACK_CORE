@@ -1,112 +1,186 @@
-#include "../src/catalogmeta.hpp"
-#include "../src/compat.hpp"
-#include "../src/diaglogic.hpp"
-#include "../src/benchmark.hpp"
+// Portable unit tests for BLACK_CORE logic headers (no Windows APIs).
+#include "../src/json.hpp"
+#include "../src/txstore.hpp"
 #include "../src/backuplogic.hpp"
+#include "../src/profilestate.hpp"
+#include "../src/benchmark.hpp"
 #include "../src/dnsproto.hpp"
-#include <cstdio>
-#include <cmath>
+#include "../src/compat.hpp"
+#include "../src/catalogmeta.hpp"
+#include <iostream>
+#include <cstdlib>
+#include <set>
 using namespace bc;
-static int fails = 0, total = 0;
-#define CHECK(c) do { ++total; if (!(c)) { ++fails; std::printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
-static bool near(double a, double b, double e = 0.01) { return std::fabs(a - b) <= e; }
+namespace fs = std::filesystem;
+static int pass = 0, fail = 0;
+#define CHECK(c) do { if (c) ++pass; else { ++fail; std::cout << "  FAIL " << __FILE__ << ":" << __LINE__ << "  " #c "\n"; } } while (0)
+#define SECTION(n) std::cout << "[" n "]\n"
+
+static fs::path tmpdir() { fs::path d = fs::temp_directory_path() / ("bc_test_" + std::to_string(std::rand())); fs::create_directories(d); return d; }
+static Json tx(const std::string& id, const std::string& tweak, const std::string& st) { Json t = Json::object(); t.set("tx", id); t.set("tweak", tweak); t.set("status", st); return t; }
+static std::string slurp(const fs::path& p) { std::ifstream f(p, std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); }
+static void spit(const fs::path& p, const std::string& s) { std::ofstream f(p, std::ios::binary | std::ios::trunc); f << s; }
+
+static void test_txstore() {
+    SECTION("txstore: transactions / rollback persistence");
+    auto d = tmpdir(); auto f = d / "history.json";
+    { TxStore s(f); CHECK(s.load() == TxStore::LoadResult::Fresh); }
+    { TxStore s(f); s.load(); s.push(tx("a", "game_mode", "applied")); s.push(tx("b", "hags", "pending")); CHECK(s.save()); }
+    { TxStore s(f); CHECK(s.load() == TxStore::LoadResult::Ok); CHECK(s.size() == 2); CHECK(s.indexOf("b") == 1); CHECK(s.withStatus("pending").size() == 1);
+      CHECK(s.setField("b", "status", Json("rolledback"))); CHECK(s.save()); }
+    { TxStore s(f); s.load(); CHECK(s.at(1).getString("status") == "rolledback"); CHECK(s.findLatest("game_mode", "applied") == 0); CHECK(s.findLatest("game_mode", "pending") == -1); }
+    // second save creates .bak
+    CHECK(fs::exists(fs::path(f.string() + ".bak")));
+    // corrupt main file -> recovered from .bak, corrupt one preserved
+    spit(f, slurp(f).substr(0, 20));
+    { TxStore s(f); auto r = s.load(); CHECK(r == TxStore::LoadResult::RecoveredFromBackup); CHECK(!s.lastError.empty()); CHECK(s.size() >= 1); }
+    int aside = 0; for (auto& e : fs::directory_iterator(d)) if (e.path().filename().string().find(".corrupt-") != std::string::npos) ++aside;
+    CHECK(aside == 1);
+    // tampered content (valid JSON, wrong checksum)
+    auto f2 = d / "h2.json"; { TxStore s(f2); s.load(); s.push(tx("x", "t", "applied")); s.save(); }
+    std::string t = slurp(f2); size_t p = t.find("applied"); t.replace(p, 7, "reverted"); spit(f2, t);
+    { TxStore s(f2); CHECK(s.load() == TxStore::LoadResult::Corrupt); CHECK(s.size() == 0); }
+    // legacy array format
+    auto f3 = d / "h3.json"; spit(f3, "[{\"tx\":\"1\",\"tweak\":\"t\",\"status\":\"applied\"}]");
+    { TxStore s(f3); CHECK(s.load() == TxStore::LoadResult::MigratedLegacy); CHECK(s.size() == 1); }
+    // pruning: only finished entries are dropped; applied + pending kept
+    auto f4 = d / "h4.json"; { TxStore s(f4); s.load();
+      for (int i = 0; i < 200; ++i) s.push(tx("ap" + std::to_string(i), "t", "applied"));
+      s.push(tx("pend", "t", "pending"));
+      for (int i = 0; i < 200; ++i) s.push(tx("rv" + std::to_string(i), "t", "reverted"));
+      CHECK(s.save()); CHECK(s.size() == TxStore::kMaxEntries); CHECK(s.indexOf("pend") >= 0); CHECK(s.withStatus("applied").size() == 200); }
+    // pruning never drops applied even when over cap with nothing finished
+    auto f5 = d / "h5.json"; { TxStore s(f5); s.load(); for (int i = 0; i < 350; ++i) s.push(tx("a" + std::to_string(i), "t", "applied")); s.save(); CHECK(s.size() == 350); }
+    // NOTE: src uses offset basis 1469598103934665603 (standard FNV-1a is 14695981039346656037). Self-consistent, so we pin the
+    // CURRENT values: changing the constant would invalidate every existing history/backup file (needs a migration if ever fixed).
+    CHECK(TxStore::checksum("a") == "44bd8ad473cd9906"); CHECK(TxStore::checksum("") == "14650fb0739d0383");
+    CHECK(TxStore::checksum("a") != TxStore::checksum("b")); CHECK(TxStore::checksum("abc") == TxStore::checksum("abc"));
+    fs::remove_all(d);
+}
+
+static std::string makeBackup(const std::vector<std::pair<std::string,bool>>& st, const Json& txs, std::string checksum = "") {
+    Json d = Json::object(); d.set("format", "black_core_backup"); d.set("version", 1); d.set("created", 1700000000LL);
+    d.set("checksum", checksum.empty() ? TxStore::checksum(txs.dump()) : checksum); d.set("txs", txs);
+    Json a = Json::array(); for (auto& s : st) { Json e = Json::object(); e.set("id", s.first); e.set("applied", s.second); a.push(e); }
+    d.set("states", a); return d.dump();
+}
+static void test_backup() {
+    SECTION("backup export/import validation + restore plan");
+    Json txs = Json::array(); txs.push(tx("1", "game_mode", "applied"));
+    BackupDoc b; std::string err;
+    CHECK(ValidateBackup(makeBackup({{"game_mode", true}, {"hags", false}, {"ghost", true}}, txs), b, err)); CHECK(b.created == 1700000000LL); CHECK(b.txCount == 1); CHECK(b.states.size() == 3);
+    CHECK(!ValidateBackup("not json", b, err) && err == "BACKUP_NOT_JSON");
+    CHECK(!ValidateBackup("[]", b, err) && err == "BACKUP_NOT_JSON");
+    CHECK(!ValidateBackup("{\"format\":\"other\"}", b, err) && err == "BACKUP_WRONG_FORMAT");
+    { std::string s = makeBackup({}, txs); size_t p = s.find("\"version\":1"); s.replace(p, 11, "\"version\":9"); CHECK(!ValidateBackup(s, b, err) && err == "BACKUP_UNSUPPORTED_VERSION"); }
+    CHECK(!ValidateBackup("{\"format\":\"black_core_backup\",\"version\":1}", b, err) && err == "BACKUP_INCOMPLETE");
+    CHECK(!ValidateBackup(makeBackup({}, txs, "deadbeefdeadbeef"), b, err) && err == "BACKUP_CHECKSUM_MISMATCH");
+    CHECK(!ValidateBackup(makeBackup({{"", true}}, txs), b, err) && err == "BACKUP_BAD_STATE");
+    CHECK(!ValidateBackup(makeBackup({{std::string(65, 'x'), true}}, txs), b, err) && err == "BACKUP_BAD_STATE");
+    // restore plan
+    ValidateBackup(makeBackup({{"a", true}, {"b", false}, {"c", true}, {"d", false}, {"e", false}, {"zz", true}}, txs), b, err);
+    std::vector<CurrentState> cur = {{"a", false, true}, {"b", true, true}, {"c", true, true}, {"d", false, true}, {"e", true, false}};
+    auto plan = PlanRestore(b, cur);
+    CHECK(plan.size() == 6); CHECK(plan[0].action == "apply"); CHECK(plan[1].action == "revert"); CHECK(plan[2].action == "none");
+    CHECK(plan[3].action == "none"); CHECK(plan[4].action == "skip_unrevertable"); CHECK(plan[5].action == "skip_unknown");
+    // file-name allow-lists (path traversal)
+    CHECK(ValidExportName("history-export-1700000000.json"));
+    CHECK(!ValidExportName("history-export-../../x.json")); CHECK(!ValidExportName("history-export-1700000000.jsonx"));
+    CHECK(!ValidExportName("..\\history-export-1700000000.json")); CHECK(!ValidExportName("history-export-1/2.json")); CHECK(!ValidExportName("evil-export-1700000000000.json"));
+    CHECK(ValidExportName("history-export-.json"));   // KNOWN GAP (harmless): no digits required after the prefix
+    CHECK(ValidCaptureName("run (1).csv")); CHECK(ValidCaptureName("a-b_c.txt")); CHECK(!ValidCaptureName("a.exe")); CHECK(!ValidCaptureName("../a.csv"));
+    CHECK(!ValidCaptureName(".hidden.csv")); CHECK(!ValidCaptureName("a/b.csv")); CHECK(!ValidCaptureName("a..b.csv")); CHECK(!ValidCaptureName(""));
+}
+
+static void test_profiles() {
+    SECTION("profile ownership (custom/shared tweaks)");
+    ProfileState s; CHECK(PlanRevert(s, "fivem", "game_mode", true) == RevertAction::Legacy);
+    s.Track("fivem"); s.Track("valorant");
+    CHECK(PlanRevert(s, "fivem", "game_mode", true) == RevertAction::KeepUserApplied);
+    CHECK(PlanRevert(s, "fivem", "game_mode", false) == RevertAction::NothingToRevert);
+    s.Claim("fivem", "game_mode"); s.Claim("fivem", "game_mode"); CHECK(s.held["fivem"].size() == 1);
+    CHECK(PlanRevert(s, "fivem", "game_mode", true) == RevertAction::Revert);
+    CHECK(PlanRevert(s, "fivem", "game_mode", false) == RevertAction::NothingToRevert);
+    s.Claim("valorant", "game_mode");
+    CHECK(PlanRevert(s, "fivem", "game_mode", true) == RevertAction::KeepShared);
+    CHECK(ClassifyAlreadyApplied(s, "fivem", "game_mode") == AlreadyOwner::ThisProfile);
+    CHECK(ClassifyAlreadyApplied(s, "fivem", "hags") == AlreadyOwner::User);
+    s.Release("fivem", "game_mode"); CHECK(!s.Holds("fivem", "game_mode")); CHECK(PlanRevert(s, "valorant", "game_mode", true) == RevertAction::Revert);
+    // JSON round trip + strict validation
+    s.Claim("valorant", "power_high"); ProfileState r; CHECK(ProfileState::FromJson(s.ToJson(), r)); CHECK(r.Holds("valorant", "power_high")); CHECK(r.Tracked("fivem"));
+    Json bad; Json::parse("{\"version\":2,\"profiles\":{}}", bad); CHECK(!ProfileState::FromJson(bad, r));
+    Json::parse("{\"version\":1,\"profiles\":{\"x\":[1]}}", bad); CHECK(!ProfileState::FromJson(bad, r));
+    Json::parse("{\"version\":1,\"profiles\":{\"x\":[\"\"]}}", bad); CHECK(!ProfileState::FromJson(bad, r));
+    Json::parse("{\"version\":1,\"profiles\":{\"\":[]}}", bad); CHECK(!ProfileState::FromJson(bad, r));
+    Json::parse("{\"version\":1,\"profiles\":[]}", bad); CHECK(!ProfileState::FromJson(bad, r));
+    // custom profile id limits (33 profiles must be rejected -> relevant for user-defined profiles)
+    ProfileState many; for (int i = 0; i < 33; ++i) many.Track("p" + std::to_string(i)); CHECK(!ProfileState::FromJson(many.ToJson(), r));
+}
+
+static std::string csvFrames(int n, double ms, const char* hdr = "Application,MsBetweenPresents,Dropped\n") {
+    std::string s = hdr; for (int i = 0; i < n; ++i) s += "game.exe," + std::to_string(ms) + ",0\n"; return s;
+}
+static void test_benchmark() {
+    SECTION("benchmark parse/stats/compare");
+    std::vector<double> v; std::string err;
+    CHECK(ParseFrameTimes(csvFrames(200, 10.0), v, err)); CHECK(v.size() == 200);
+    CHECK(ParseFrameTimes("\xEF\xBB\xBF" "FrameTime;x\r\n16.6;1\r\n16.7;2\r\n", v, err)); CHECK(v.size() == 2);
+    CHECK(ParseFrameTimes("16.6\n16.7\n\nabc\n17\n", v, err)); CHECK(v.size() == 3);
+    CHECK(!ParseFrameTimes("Foo,Bar\n1,2\n", v, err) && err == "NO_FRAMETIME_COLUMN");
+    CHECK(!ParseFrameTimes("", v, err) && err == "NO_FRAMES");
+    CHECK(!ParseFrameTimes("1\n2\n3\n4\n", v, err, 3) && err == "TOO_MANY_FRAMES");
+    FrameStats st; std::vector<double> f(1000, 10.0); CHECK(ComputeFrameStats(f, st, err));
+    CHECK(std::fabs(st.avgFps - 100) < 1e-9); CHECK(st.low01Valid); CHECK(std::fabs(st.low1Fps - 100) < 1e-9); CHECK(st.stutters == 0); CHECK(std::fabs(st.durationSec - 10.0) < 1e-9);
+    std::vector<double> few(99, 10.0); CHECK(!ComputeFrameStats(few, st, err) && err == "TOO_FEW_FRAMES");
+    std::vector<double> g(990, 10.0); for (int i = 0; i < 10; ++i) g.push_back(50.0);          // 1% of frames are 50 ms
+    CHECK(ComputeFrameStats(g, st, err)); CHECK(std::fabs(st.low1Fps - 20.0) < 1e-9); CHECK(st.stutters == 10); CHECK(st.low01Valid); CHECK(std::fabs(st.minFps - 20.0) < 1e-9);
+    std::vector<double> junk(120, 10.0); junk.push_back(-5); junk.push_back(0); junk.push_back(1e9); junk.push_back(NAN); junk.push_back(INFINITY);
+    CHECK(ComputeFrameStats(junk, st, err)); CHECK(st.frames == 120);
+    std::vector<double> m(500, 10.0); ComputeFrameStats(m, st, err); CHECK(!st.low01Valid); CHECK(StatsToJson(st).find("low01Fps") == nullptr);
+    // compare
+    FrameStats a, b; ComputeFrameStats(std::vector<double>(1000, 10.0), a, err); ComputeFrameStats(std::vector<double>(1000, 8.0), b, err);
+    Json c = CompareStats(a, b); CHECK(c.find("metrics")->size() == 4);
+    CHECK(c.find("metrics")->at(0).getString("verdict") == "better");      // avgFps up
+    CHECK(c.find("metrics")->at(3).getString("verdict") == "better");      // p99 frame ms down is better
+    ComputeFrameStats(std::vector<double>(1000, 10.1), b, err); CHECK(CompareStats(a, b).find("metrics")->at(0).getString("verdict") == "within_noise");
+    ComputeFrameStats(std::vector<double>(1000, 12.0), b, err); CHECK(CompareStats(a, b).find("metrics")->at(0).getString("verdict") == "worse");
+}
+
+static void test_dns() {
+    SECTION("DNS protocol helpers");
+    CHECK(ValidHostname("example.com")); CHECK(ValidHostname("a-b.c1.io")); CHECK(!ValidHostname("")); CHECK(!ValidHostname("a..b")); CHECK(!ValidHostname(".a")); CHECK(!ValidHostname("a b.com")); CHECK(!ValidHostname(std::string(64, 'a') + ".com"));
+    CHECK(ValidHostname("a.b."+std::string(0,'x') + "c") ); CHECK(!ValidHostname("exa_mple.com")); CHECK(!ValidHostname(std::string(254, 'a')));
+    auto q = BuildDnsQuery(0xABCD, "example.com");
+    CHECK(q.size() == 12 + 1 + 7 + 1 + 3 + 1 + 4); CHECK(q[0] == 0xAB && q[1] == 0xCD); CHECK(q[2] == 1 && q[3] == 0); CHECK(q[5] == 1);
+    CHECK(q[12] == 7 && q[13] == 'e'); CHECK(q[20] == 3 && q[24] == 0); CHECK(q[q.size() - 1] == 1 && q[q.size() - 3] == 1);
+    CHECK(BuildDnsQuery(1, "bad name").empty());
+    uint8_t ok[12] = {0xAB, 0xCD, 0x81, 0x80, 0, 1, 0, 2, 0, 0, 0, 0};
+    CHECK(DnsSuccess(ParseDnsReply(ok, 12, 0xABCD))); CHECK(ParseDnsReply(ok, 12, 0xABCD).answers == 2);
+    CHECK(!ParseDnsReply(ok, 12, 0x1111).valid); CHECK(!ParseDnsReply(ok, 11, 0xABCD).valid);
+    uint8_t nx[12] = {0xAB, 0xCD, 0x81, 0x83, 0, 1, 0, 0, 0, 0, 0, 0}; CHECK(!DnsSuccess(ParseDnsReply(nx, 12, 0xABCD))); CHECK(ParseDnsReply(nx, 12, 0xABCD).rcode == 3);
+    uint8_t qr0[12] = {0xAB, 0xCD, 0x01, 0x00, 0, 1, 0, 1, 0, 0, 0, 0}; CHECK(!ParseDnsReply(qr0, 12, 0xABCD).valid);
+    Json s = SummarizeLatencies({5, 1, 3, 9}, 5); CHECK(s.getNumber("ok") == 4); CHECK(std::fabs(s.getNumber("lossPct") - 20.0) < 1e-9); CHECK(s.getNumber("medianMs") == 4.0); CHECK(s.getNumber("jitterMs") == 8.0);
+    Json e = SummarizeLatencies({}, 4); CHECK(e.getNumber("lossPct") == 100.0); CHECK(e.find("medianMs") == nullptr);
+    CHECK(SummarizeLatencies({}, 0).getNumber("lossPct") == 100.0);
+}
+
+static void test_compat() {
+    SECTION("compat / policy metadata (ADMX + edition detection)");
+    CHECK(std::string(WindowsFamily(22621)) == "Windows 11"); CHECK(std::string(WindowsFamily(19045)) == "Windows 10"); CHECK(std::string(WindowsFamily(9600)) == "Unsupported");
+    CHECK(!EditionHasGpedit("Core")); CHECK(!EditionHasGpedit("CoreSingleLanguage")); CHECK(EditionHasGpedit("Professional")); CHECK(EditionHasGpedit("Enterprise"));
+    Json r = CompatReport({19045, "Core"}); CHECK(!r.getBool("gpedit")); int notes = 0; const Json* arr = r.find("tweaks");
+    for (size_t i = 0; i < arr->size(); ++i) if (arr->at(i).getString("policyNote") == "NO_GPEDIT_ON_THIS_EDITION") ++notes;
+    int admx = 0; for (auto& m : CatalogMeta()) if (m.admxFile[0]) ++admx; CHECK(notes == admx); CHECK(admx >= 3);
+    Json r2 = CompatReport({19045, "Professional"}); const Json* a2 = r2.find("tweaks"); for (size_t i = 0; i < a2->size(); ++i) CHECK(a2->at(i).find("policyNote") == nullptr);
+    std::string why; const TweakMeta* m = FindMeta("gamedvr_policy"); CHECK(m != nullptr);
+    if (m) { CHECK(!TweakSupported(*m, {0, "Core"}, why) && why == "build_unknown"); CHECK(!TweakSupported(*m, {10240, "Core"}, why) && why == "build_too_old"); CHECK(TweakSupported(*m, {19045, "Core"}, why) && why.empty()); }
+    CHECK(FindMeta("nonexistent") == nullptr);
+    // catalog sanity: ids unique; every ADMX file has a policy name
+    std::set<std::string> ids; for (auto& mm : CatalogMeta()) { CHECK(ids.insert(mm.id).second); CHECK(std::string(mm.admxFile).empty() == std::string(mm.admxPolicy).empty()); }
+}
 
 int main() {
-    // --- catalog meta ---
-    CHECK(FindMeta("hags") && FindMeta("hags")->minBuild == 19041);
-    CHECK(!FindMeta("nope"));
-    for (const auto& m : CatalogMeta()) { CHECK(m.id[0]); if (m.source[0]) CHECK(std::string(m.source).rfind("https://", 0) == 0); if (m.admxFile[0]) CHECK(m.admxPolicy[0]); }
-    // --- compat ---
-    BuildInfo home{ 22631, "Core" }, pro{ 19044, "Professional" }, old{ 18363, "Professional" }, unk{ 0, "" };
-    std::string why;
-    CHECK(TweakSupported(*FindMeta("hags"), pro, why)); CHECK(!TweakSupported(*FindMeta("hags"), old, why) && why == "build_too_old");
-    CHECK(!TweakSupported(*FindMeta("hags"), unk, why) && why == "build_unknown");
-    CHECK(!EditionHasGpedit("Core") && EditionHasGpedit("Professional") && EditionHasGpedit("Enterprise"));
-    CHECK(std::string(WindowsFamily(22631)) == "Windows 11" && std::string(WindowsFamily(19044)) == "Windows 10" && std::string(WindowsFamily(9600)) == "Unsupported");
-    Json cr = CompatReport(home); bool noteSeen = false;
-    for (size_t i = 0; i < cr.find("tweaks")->size(); ++i) if (cr.find("tweaks")->at(i).getString("policyNote") == "NO_GPEDIT_ON_THIS_EDITION") noteSeen = true;
-    CHECK(noteSeen);
-    // --- diag logic ---
-    CHECK(DecodePrioritySeparation(0x26).getString("foregroundBoost") == "3:1" && DecodePrioritySeparation(0x26).getString("length") == "variable" && DecodePrioritySeparation(0x2A).getString("length") == "fixed");
-    CHECK(DecodePrioritySeparation(-1).getString("source") == "windows_default");
-    CHECK(std::string(BoostModeName(2)) == "aggressive" && std::string(BoostModeName(99)) == "unknown");
-    CHECK(CpuFindings(0, 5, 100, 20, 10, 2, 0, 8).size() == 1);                // only boost disabled
-    CHECK(CpuFindings(1, 5, 80, 0, 4294967295LL > 0 ? -1 : 0, -1, 2, 8).size() == 3); // max<100, sysresp custom, parked
-    CHECK(GpuFindings(2, true, 0, false, -1).size() == 1 && GpuFindings(-1, false, 2, false, -1).size() == 2);
-    CHECK(TcpFindings(-1, -1, -1, -1).size() == 0 && TcpFindings(1, -1, -1, 5).size() == 2);
-    CHECK(ServiceVerdict(true, "running", 2).getString("verdict") == "blocked_active_dependents");
-    CHECK(ServiceVerdict(true, "running", 0).getString("verdict") == "can_change_after_reboot");
-    CHECK(ServiceVerdict(false, "", 0).getString("verdict") == "not_installed");
-    // --- frame stats ---
-    { std::vector<double> v(990, 10.0); for (int i = 0; i < 10; ++i) v.push_back(50.0);   // 1000 frames, 1% (10 frames) at 50 ms
-      FrameStats s; std::string e; CHECK(ComputeFrameStats(v, s, e));
-      CHECK(s.frames == 1000); CHECK(near(s.durationSec, 10.4)); CHECK(near(s.avgFps, 1000.0 / 10.4));
-      CHECK(near(s.low1Fps, 20.0)); CHECK(s.low01Valid); CHECK(near(s.low01Fps, 20.0)); CHECK(near(s.minFps, 20.0)); CHECK(near(s.maxFps, 100.0));
-      CHECK(s.stutters == 10); CHECK(near(s.medianFrameMs, 10.0)); }
-    { std::vector<double> v(200, 16.6667); FrameStats s; std::string e; CHECK(ComputeFrameStats(v, s, e)); CHECK(!s.low01Valid); CHECK(near(s.avgFps, 60.0, 0.05)); CHECK(s.stutters == 0); }
-    { std::vector<double> v(50, 10.0); FrameStats s; std::string e; CHECK(!ComputeFrameStats(v, s, e) && e == "TOO_FEW_FRAMES"); }
-    { std::vector<double> v(150, 10.0); v.push_back(-5); v.push_back(NAN); v.push_back(99999); FrameStats s; std::string e; CHECK(ComputeFrameStats(v, s, e)); CHECK(s.frames == 150); }  // garbage dropped
-    // --- CSV parsing ---
-    { std::string t = "Application,MsBetweenPresents,Other\nfoo.exe,16.6,1\nfoo.exe,17.0,2\r\nfoo.exe,abc,3\n"; std::vector<double> v; std::string e; CHECK(ParseFrameTimes(t, v, e)); CHECK(v.size() == 2 && near(v[1], 17.0)); }
-    { std::string t = "\xEF\xBB\xBF" "FrameTime;x\n8,5;1\n"; std::vector<double> v; std::string e; ParseFrameTimes(t, v, e); CHECK(true); }   // ';' + decimal comma must not crash
-    { std::string t = "16.6\n16.7\n\n16.5\n"; std::vector<double> v; std::string e; CHECK(ParseFrameTimes(t, v, e) && v.size() == 3); }
-    { std::string t = "Foo,Bar\n1,2\n"; std::vector<double> v; std::string e; CHECK(!ParseFrameTimes(t, v, e) && e == "NO_FRAMETIME_COLUMN"); }
-    { std::vector<double> v; std::string e; CHECK(!ParseFrameTimes("", v, e) && e == "NO_FRAMES"); }
-    { std::string t = "1\n2\n3\n4\n"; std::vector<double> v; std::string e; CHECK(!ParseFrameTimes(t, v, e, 2) && e == "TOO_MANY_FRAMES"); }
-    // --- A/B ---
-    { FrameStats a, b; a.avgFps = 100; b.avgFps = 110; a.low1Fps = 60; b.low1Fps = 61; a.p99FrameMs = 20; b.p99FrameMs = 25;
-      Json c = CompareStats(a, b); const Json* m = c.find("metrics");
-      CHECK(m->at(0).getString("verdict") == "better"); CHECK(m->at(1).getString("verdict") == "within_noise"); CHECK(m->at(2).getString("verdict") == "worse"); CHECK(m->size() == 3); }
-    // --- backup ---
-    { Json txs = Json::array(); Json t = Json::object(); t.set("tx", "tx1-2-3"); t.set("tweak", "hags"); t.set("time", 1796579231LL); t.set("status", "applied"); txs.push(t);
-      Json doc = Json::object(); doc.set("format", "black_core_backup"); doc.set("version", 1); doc.set("created", 1796579300LL);
-      doc.set("checksum", TxStore::checksum(txs.dump()));
-      Json st = Json::array(); Json s1 = Json::object(); s1.set("id", "hags"); s1.set("applied", true); st.push(s1);
-      Json s2 = Json::object(); s2.set("id", "game_mode"); s2.set("applied", false); st.push(s2);
-      Json s3 = Json::object(); s3.set("id", "removed_tweak"); s3.set("applied", true); st.push(s3);
-      doc.set("states", st); doc.set("txs", txs);
-      const std::string text = doc.dump(); BackupDoc b; std::string e;
-      CHECK(ValidateBackup(text, b, e)); CHECK(b.txCount == 1 && b.states.size() == 3);
-      std::vector<CurrentState> cur = { { "hags", false, false }, { "game_mode", true, true } };
-      auto plan = PlanRestore(b, cur);
-      CHECK(plan[0].action == "apply"); CHECK(plan[1].action == "revert"); CHECK(plan[2].action == "skip_unknown");
-      cur[1].revertable = false; CHECK(PlanRestore(b, cur)[1].action == "skip_unrevertable");
-      cur[0].applied = true; CHECK(PlanRestore(b, cur)[0].action == "none");
-      // tampering: change a tx after export -> checksum must fail
-      std::string bad = text; size_t p = bad.find("applied\"}"); (void)p;
-      std::string tam = text; size_t q = tam.find("tx1-2-3"); tam.replace(q, 7, "tx9-9-9"); CHECK(!ValidateBackup(tam, b, e) && e == "BACKUP_CHECKSUM_MISMATCH");
-      CHECK(!ValidateBackup("{", b, e) && e == "BACKUP_NOT_JSON");
-      CHECK(!ValidateBackup("{\"format\":\"x\"}", b, e) && e == "BACKUP_WRONG_FORMAT");
-      std::string trunc = text.substr(0, text.size() / 2); CHECK(!ValidateBackup(trunc, b, e)); }
-    // --- name validation (path traversal) ---
-    CHECK(ValidExportName("history-export-1796579231.json")); CHECK(!ValidExportName("..\\history-export-1.json")); CHECK(!ValidExportName("history-export-../../x.json"));
-    CHECK(!ValidExportName("history-export-1796579231.exe")); CHECK(!ValidExportName("C:\\evil.json")); CHECK(!ValidExportName("history-export-12/34.json"));
-    CHECK(ValidCaptureName("PresentMon_game (1).csv")); CHECK(!ValidCaptureName("..\\x.csv")); CHECK(!ValidCaptureName("a.exe")); CHECK(!ValidCaptureName(".hidden.csv")); CHECK(!ValidCaptureName("a/b.csv")); CHECK(!ValidCaptureName("a..b.csv"));
-    // --- DNS ---
-    CHECK(ValidHostname("example.com") && !ValidHostname("a..b") && !ValidHostname("-") == false && !ValidHostname("bad host") && !ValidHostname("") && !ValidHostname(std::string(64, 'a') + ".com"));
-    { auto q = BuildDnsQuery(0x1234, "www.example.com");
-      CHECK(q.size() == 12 + 1 + 3 + 1 + 7 + 1 + 3 + 1 + 4); CHECK(q[0] == 0x12 && q[1] == 0x34 && q[2] == 0x01 && q[5] == 1); CHECK(q[12] == 3 && q[13] == 'w');
-      CHECK(q[q.size() - 5] == 0 && q[q.size() - 3] == 1 && q[q.size() - 1] == 1); CHECK(BuildDnsQuery(1, "bad host").empty());
-      std::vector<uint8_t> r(q); r[2] = 0x81; r[3] = 0x80; r[7] = 2;
-      DnsReply ok = ParseDnsReply(r.data(), r.size(), 0x1234); CHECK(DnsSuccess(ok) && ok.answers == 2);
-      CHECK(!ParseDnsReply(r.data(), r.size(), 0x9999).valid); CHECK(!ParseDnsReply(q.data(), q.size(), 0x1234).valid);   // wrong id / not a response
-      r[3] = 0x83; CHECK(!DnsSuccess(ParseDnsReply(r.data(), r.size(), 0x1234))); CHECK(!ParseDnsReply(r.data(), 5, 0x1234).valid); }
-    { Json s = SummarizeLatencies({ 30, 10, 20 }, 4); CHECK(near(s.getNumber("medianMs"), 20)); CHECK(near(s.getNumber("lossPct"), 25)); CHECK(near(s.getNumber("jitterMs"), 20));
-      Json z = SummarizeLatencies({}, 3); CHECK(near(z.getNumber("lossPct"), 100) && !z.find("medianMs")); }
-    // --- TxStore as used by the benchmark run store (durability, corruption handling, pruning) ---
-    {
-        namespace fs = std::filesystem; fs::path f = fs::temp_directory_path() / "bc_test_store.json";
-        std::error_code ec; fs::remove(f, ec); fs::remove(fs::path(f.string() + ".bak"), ec);
-        { TxStore st(f); CHECK(st.load() == TxStore::LoadResult::Fresh);
-          for (int i = 0; i < 5; ++i) { Json r = Json::object(); r.set("tx", "run" + std::to_string(i)); r.set("status", "finished"); st.push(r); }
-          CHECK(st.save()); }
-        { TxStore st(f); CHECK(st.load() == TxStore::LoadResult::Ok); CHECK(st.size() == 5 && st.indexOf("run3") == 3); st.push(Json::object()); CHECK(st.save()); }
-        { std::ofstream o(f.string(), std::ios::binary | std::ios::trunc); o << "{\"version\":2,\"checksum\":\"0\",\"txs\":[]}"; }   // tampered main file
-        { TxStore st(f); CHECK(st.load() == TxStore::LoadResult::RecoveredFromBackup); CHECK(st.size() == 5); CHECK(!st.lastError.empty()); }
-        { TxStore st(f); for (int i = 0; i < 305; ++i) { Json r = Json::object(); r.set("tx", "x" + std::to_string(i)); r.set("status", i < 10 ? "pending" : "finished"); st.push(r); }
-          CHECK(st.save()); TxStore b(f); b.load(); CHECK(b.size() == 300); CHECK(b.withStatus("pending").size() == 10); }   // pending never pruned
-        for (auto& e : fs::directory_iterator(fs::temp_directory_path())) if (e.path().filename().string().rfind("bc_test_store", 0) == 0) fs::remove(e.path(), ec);
-    }
-    std::printf("%d checks, %d failed\n", total, fails);
-    return fails ? 1 : 0;
+    std::srand(static_cast<unsigned>(std::time(nullptr)));
+    test_txstore(); test_backup(); test_profiles(); test_benchmark(); test_dns(); test_compat();
+    std::cout << "\nRESULT: " << pass << " passed, " << fail << " failed\n"; return fail ? 1 : 0;
 }

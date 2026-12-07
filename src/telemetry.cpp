@@ -195,13 +195,16 @@ Json Ping_Run(int preset) {
     HANDLE h = IcmpCreateFile();
     Json res = Json::object(); res.set("target", names[preset]);
     if (h == INVALID_HANDLE_VALUE) { res.set("error", "ICMP_UNAVAILABLE"); return res; }
-    const int N = 10; std::vector<double> rtt; int lost = 0;
+    const int N = 10; std::vector<double> rtt; std::vector<int> successfulProbeIndexes; int lost = 0;
     char payload[32] = "BLACKCORE-PING";
     std::vector<BYTE> reply(sizeof(ICMP_ECHO_REPLY) + sizeof payload + 8);
     for (int i = 0; i < N; ++i) {
         DWORD r = IcmpSendEcho(h, dest, payload, sizeof payload, nullptr, reply.data(), static_cast<DWORD>(reply.size()), 1000);
         auto* er = reinterpret_cast<ICMP_ECHO_REPLY*>(reply.data());
-        if (r > 0 && er->Status == IP_SUCCESS) rtt.push_back(double(er->RoundTripTime)); else ++lost;
+        if (r > 0 && er->Status == IP_SUCCESS) {
+            rtt.push_back(double(er->RoundTripTime));
+            successfulProbeIndexes.push_back(i);
+        } else ++lost;
         Sleep(120);
     }
     IcmpCloseHandle(h);
@@ -210,9 +213,16 @@ Json Ping_Run(int preset) {
     if (!rtt.empty()) {
         double mn = *std::min_element(rtt.begin(), rtt.end()), mx = *std::max_element(rtt.begin(), rtt.end());
         double avg = 0; for (double v : rtt) avg += v; avg /= double(rtt.size());
-        double jit = 0; for (size_t i = 1; i < rtt.size(); ++i) jit += std::fabs(rtt[i] - rtt[i - 1]);
-        jit = rtt.size() > 1 ? jit / double(rtt.size() - 1) : 0;
-        res.set("min", mn); res.set("avg", avg); res.set("max", mx); res.set("jitter", jit);
+        // Do not treat RTT samples separated by a lost probe as adjacent jitter samples.
+        double jit = 0; size_t jitterPairs = 0;
+        for (size_t i = 1; i < rtt.size(); ++i) {
+            if (successfulProbeIndexes[i] == successfulProbeIndexes[i - 1] + 1) {
+                jit += std::fabs(rtt[i] - rtt[i - 1]);
+                ++jitterPairs;
+            }
+        }
+        res.set("min", mn); res.set("avg", avg); res.set("max", mx);
+        res.set("jitter", jitterPairs ? jit / double(jitterPairs) : -1.0);
     }
     return res;
 }

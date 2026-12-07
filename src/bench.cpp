@@ -1,6 +1,8 @@
 #include "bench.hpp"
 #include "benchmark.hpp"
 #include "backuplogic.hpp"
+#include "benchexport.hpp"
+#include <chrono>
 #include "tweaks.hpp"
 #include <memory>
 #include <mutex>
@@ -83,6 +85,43 @@ Json Bench_Compare(const std::string& runA, const std::string& runB, std::string
     for (const auto& x : ta) if (std::find(tb.begin(), tb.end(), x) == tb.end()) removed.push(Json(x));
     out.set("tweaksAddedInB", added); out.set("tweaksRemovedInB", removed);
     out.set("sameConditions", added.size() == 0 && removed.size() == 0);
+    return out;
+}
+
+Json Bench_Report(const std::string& runA, const std::string& runB, std::string& err) {
+    if (!ValidRunId(runA) || !ValidRunId(runB)) { err = "BAD_ARGS"; return Json(); }
+    std::lock_guard<std::mutex> lk(g_bm); TxStore& s = Runs();
+    const int ia = s.indexOf(runA), ib = s.indexOf(runB);
+    if (ia < 0 || ib < 0) { err = "RUN_NOT_FOUND"; return Json(); }
+    Json rep; if (!BuildBeforeAfterReport(s.at(static_cast<size_t>(ia)), s.at(static_cast<size_t>(ib)), rep, err)) return Json();
+    return rep;
+}
+
+Json Bench_Export(const std::string& format, const std::string& runA, const std::string& runB, std::string& err) {
+    const bool csv = format == "csv"; if (!csv && format != "json") { err = "BAD_ARGS"; return Json(); }
+    const bool report = !runA.empty() || !runB.empty();
+    if (report && (!ValidRunId(runA) || !ValidRunId(runB))) { err = "BAD_ARGS"; return Json(); }
+    std::string text, name; size_t rows = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_bm); TxStore& s = Runs();
+        if (report) {
+            const int ia = s.indexOf(runA), ib = s.indexOf(runB); if (ia < 0 || ib < 0) { err = "RUN_NOT_FOUND"; return Json(); }
+            Json rep; if (!BuildBeforeAfterReport(s.at(static_cast<size_t>(ia)), s.at(static_cast<size_t>(ib)), rep, err)) return Json();
+            text = csv ? ReportToCsv(rep) : rep.dump(); rows = rep.find("metrics") ? rep.find("metrics")->size() : 0;
+        } else {
+            Json arr = Json::array(); for (size_t i = 0; i < s.size(); ++i) if (s.at(i).getString("status") == "finished") arr.push(s.at(i));
+            if (arr.size() == 0) { err = "NO_RUNS"; return Json(); }
+            rows = arr.size();
+            if (csv) text = RunsToCsv(arr);
+            else { Json o = Json::object(); o.set("format", "black_core_bench_export"); o.set("version", 1); o.set("runs", arr); text = o.dump(); }
+        }
+        static unsigned exportCounter = 0;   // guarded by g_bm
+        name = "bench-export-" + std::to_string(static_cast<long long>(std::time(nullptr))) + "-" + std::to_string(++exportCounter) + (csv ? ".csv" : ".json");
+    }
+    if (!ValidBenchExportName(name)) { err = "EXPORT_FAILED"; return Json(); }
+    if (!WriteFileAtomic(SubDir(L"exports") + L"\\" + Widen(name), text)) { Log("bench_export_failed", name); err = "EXPORT_FAILED"; return Json(); }
+    Log("bench_exported", name);
+    Json out = Json::object(); out.set("name", name); out.set("format", format); out.set("rows", static_cast<unsigned long long>(rows)); out.set("bytes", static_cast<unsigned long long>(text.size()));
     return out;
 }
 

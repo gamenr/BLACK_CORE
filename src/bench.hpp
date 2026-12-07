@@ -7,4 +7,6 @@ Json Bench_Captures();                                                          
 Json Bench_Analyze(const std::string& file, const std::string& label, std::string& err);  // FPS / 1% low / 0.1% low / frame time, saved as a run
 Json Bench_Runs();                                                                        // saved runs, newest first
 Json Bench_Compare(const std::string& runA, const std::string& runB, std::string& err);   // A/B with noise threshold + tweak diff
+Json Bench_Report(const std::string& runA, const std::string& runB, std::string& err);    // Before/After report: overall verdict + caveats + tweak diff
+Json Bench_Export(const std::string& format, const std::string& runA, const std::string& runB, std::string& err);   // "csv"|"json"; both run ids empty = all runs, else the A/B report. Written to exports\bench-export-*.{csv,json}
 } // namespace bc

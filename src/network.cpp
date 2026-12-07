@@ -9,6 +9,9 @@
 #include <string>
 #include <thread>
 #include <algorithm>
+#include <cstring>
+#include <string.h>
+#include <cwchar>
 #ifdef _MSC_VER
 #pragma comment(lib, "ws2_32.lib")
 #pragma comment(lib, "iphlpapi.lib")
@@ -17,9 +20,21 @@
 namespace bc {
 namespace {
 
-int RegDwOr(HKEY root, const wchar_t* path, const wchar_t* name) {
+struct RegDwordResult {
+    int value = -1;
+    const char* state = "not_set"; // valid | not_set | read_error | invalid_type
+    DWORD error = ERROR_SUCCESS;
+};
+RegDwordResult ReadRegDword(HKEY root, const wchar_t* path, const wchar_t* name) {
     DWORD v = 0, sz = sizeof v;
-    return RegGetValueW(root, path, name, RRF_RT_REG_DWORD | RRF_SUBKEY_WOW6464KEY, nullptr, &v, &sz) == ERROR_SUCCESS ? static_cast<int>(v) : -1;
+    const LSTATUS rc = RegGetValueW(root, path, name, RRF_RT_REG_DWORD | RRF_SUBKEY_WOW6464KEY,
+                                    nullptr, &v, &sz);
+    if (rc == ERROR_SUCCESS) return { static_cast<int>(v), "valid", ERROR_SUCCESS };
+    if (rc == ERROR_FILE_NOT_FOUND || rc == ERROR_PATH_NOT_FOUND)
+        return { -1, "not_set", static_cast<DWORD>(rc) };
+    if (rc == ERROR_UNSUPPORTED_TYPE || rc == ERROR_DATATYPE_MISMATCH)
+        return { -1, "invalid_type", static_cast<DWORD>(rc) };
+    return { -1, "read_error", static_cast<DWORD>(rc) };
 }
 bool RegSz(HKEY k, const wchar_t* name, std::wstring& out) {
     wchar_t b[256]{}; DWORD sz = sizeof b - sizeof(wchar_t), t = 0;
@@ -36,37 +51,66 @@ const char* IfTypeName(DWORD t) { switch (t) { case IF_TYPE_ETHERNET_CSMACD: ret
 
 struct Adapter { std::string name, desc, type, guid; bool up = false, dhcp = false; unsigned long long rxMbps = 0, txMbps = 0; unsigned mtu = 0; std::vector<std::string> dns, gateways; };
 
-std::vector<Adapter> EnumAdapters() {
-    std::vector<Adapter> out; ULONG len = 16 * 1024; std::vector<BYTE> buf;
-    for (int tries = 0; tries < 3; ++tries) {
+std::vector<Adapter> EnumAdapters(ULONG& error) {
+    std::vector<Adapter> out;
+    ULONG len = 16 * 1024;
+    std::vector<BYTE> buf;
+    ULONG r = ERROR_BUFFER_OVERFLOW;
+    for (int tries = 0; tries < 5; ++tries) {
         buf.assign(len, 0);
-        ULONG r = GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST, nullptr, reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buf.data()), &len);
-        if (r == ERROR_BUFFER_OVERFLOW) continue; if (r != NO_ERROR) return out; break;
+        ULONG supplied = len;
+        r = GetAdaptersAddresses(AF_UNSPEC,
+            GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST,
+            nullptr, reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buf.data()), &supplied);
+        if (r == NO_ERROR) { len = supplied; break; }
+        if (r != ERROR_BUFFER_OVERFLOW) { error = r; return out; }
+        if (supplied <= len) { error = ERROR_BUFFER_OVERFLOW; return out; }
+        len = supplied;
     }
+    if (r != NO_ERROR) { error = r; return out; }
+    error = NO_ERROR;
     for (auto* a = reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buf.data()); a; a = a->Next) {
         if (a->IfType == IF_TYPE_SOFTWARE_LOOPBACK || a->IfType == IF_TYPE_TUNNEL) continue;
         Adapter x; x.name = Narrow(a->FriendlyName ? a->FriendlyName : L""); x.desc = Narrow(a->Description ? a->Description : L"");
         x.type = IfTypeName(a->IfType); x.guid = a->AdapterName ? a->AdapterName : ""; x.up = a->OperStatus == IfOperStatusUp;
         x.dhcp = (a->Flags & IP_ADAPTER_DHCP_ENABLED) != 0; x.mtu = a->Mtu;
-        x.rxMbps = a->ReceiveLinkSpeed == static_cast<ULONG64>(-1) ? 0 : a->ReceiveLinkSpeed / 1000000ULL; x.txMbps = a->TransmitLinkSpeed == static_cast<ULONG64>(-1) ? 0 : a->TransmitLinkSpeed / 1000000ULL;
-        for (auto* d = a->FirstDnsServerAddress; d; d = d->Next) if (d->Address.lpSockaddr) x.dns.push_back(IpToString(d->Address.lpSockaddr));
-        for (auto* g = a->FirstGatewayAddress; g; g = g->Next) if (g->Address.lpSockaddr) x.gateways.push_back(IpToString(g->Address.lpSockaddr));
+        x.rxMbps = a->ReceiveLinkSpeed == static_cast<ULONG64>(-1) ? 0 : a->ReceiveLinkSpeed / 1000000ULL;
+        x.txMbps = a->TransmitLinkSpeed == static_cast<ULONG64>(-1) ? 0 : a->TransmitLinkSpeed / 1000000ULL;
+        for (auto* d = a->FirstDnsServerAddress; d; d = d->Next)
+            if (d->Address.lpSockaddr) { auto ip = IpToString(d->Address.lpSockaddr); if (!ip.empty()) x.dns.push_back(ip); }
+        for (auto* g = a->FirstGatewayAddress; g; g = g->Next)
+            if (g->Address.lpSockaddr) { auto ip = IpToString(g->Address.lpSockaddr); if (!ip.empty()) x.gateways.push_back(ip); }
         out.push_back(std::move(x));
     }
     return out;
 }
 bool IsIpv4(const std::string& s) { IN_ADDR a{}; return InetPtonA(AF_INET, s.c_str(), &a) == 1; }
+std::string GuidOnly(const std::string& value) {
+    const size_t open = value.find('{');
+    const size_t close = open == std::string::npos ? std::string::npos : value.find('}', open + 1);
+    return (open != std::string::npos && close != std::string::npos) ? value.substr(open, close - open + 1) : value;
+}
 
 // Driver keywords (standardized "*" values) of present network adapters. Read-only.
-Json AdapterDriverKeys() {
+Json AdapterDriverKeys(const std::vector<Adapter>& adapters) {
     Json arr = Json::array();
     const wchar_t* cls = L"SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e972-e325-11cd-be10-08002be10318}";
     HKEY root = nullptr; if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, cls, 0, KEY_ENUMERATE_SUB_KEYS | KEY_WOW64_64KEY, &root) != ERROR_SUCCESS) return arr;
-    for (DWORD i = 0; i < 64; ++i) {
-        wchar_t sub[32]{}; DWORD n = 32; if (RegEnumKeyExW(root, i, sub, &n, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
+    DWORD subkeyCount = 0;
+    if (RegQueryInfoKeyW(root, nullptr, nullptr, nullptr, &subkeyCount, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) {
+        RegCloseKey(root); return arr;
+    }
+    for (DWORD i = 0; i < subkeyCount; ++i) {
+        wchar_t sub[32]{}; DWORD n = static_cast<DWORD>(sizeof(sub) / sizeof(sub[0]));
+        if (RegEnumKeyExW(root, i, sub, &n, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) continue;
         if (wcslen(sub) != 4) continue;                                        // skips "Configuration"/"Properties"
         HKEY k = nullptr; if (RegOpenKeyExW(root, sub, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &k) != ERROR_SUCCESS) continue;
         std::wstring desc, guid; if (!RegSz(k, L"DriverDesc", desc) || !RegSz(k, L"NetCfgInstanceId", guid)) { RegCloseKey(k); continue; }
+        const std::string guidUtf8 = Narrow(guid);
+        const bool isPresent = std::any_of(adapters.begin(), adapters.end(), [&](const Adapter& a) {
+            const auto adapterGuid = GuidOnly(a.guid);\n            const auto registryGuid = GuidOnly(guidUtf8);\n            return !_stricmp(adapterGuid.c_str(), registryGuid.c_str());
+        });
+        if (!isPresent) { RegCloseKey(k); continue; }
         Json o = Json::object(); o.set("description", Narrow(desc)); o.set("guid", Narrow(guid));
         static const wchar_t* const kKeys[] = { L"*EEE", L"*FlowControl", L"*InterruptModeration", L"*RSS", L"*SpeedDuplex", L"*GreenEthernet", L"*WakeOnMagicPacket" };
         Json kw = Json::object();
@@ -92,15 +136,19 @@ double DnsLookup(const std::string& server, const std::string& host, uint16_t id
     DWORD to = 1000; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&to), sizeof to);
     sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(53);
     if (InetPtonA(AF_INET, server.c_str(), &a.sin_addr) != 1) { closesocket(s); return -1; }
-    LARGE_INTEGER f, t0, t1; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t0);
+    LARGE_INTEGER f{}, t0{}, t1{};
+    if (!QueryPerformanceFrequency(&f) || f.QuadPart <= 0 || !QueryPerformanceCounter(&t0)) {
+        closesocket(s); return -1;
+    }
     double ms = -1;
     if (sendto(s, reinterpret_cast<const char*>(q.data()), static_cast<int>(q.size()), 0, reinterpret_cast<sockaddr*>(&a), sizeof a) == static_cast<int>(q.size())) {
         uint8_t buf[512]; sockaddr_in from{}; int fl = sizeof from;
         for (int tries = 0; tries < 3; ++tries) {                               // ignore stray datagrams until ours or timeout
+            fl = sizeof from;
             int n = recvfrom(s, reinterpret_cast<char*>(buf), sizeof buf, 0, reinterpret_cast<sockaddr*>(&from), &fl);
-            if (n <= 0) break; if (from.sin_addr.s_addr != a.sin_addr.s_addr) continue;
-            QueryPerformanceCounter(&t1);
-            if (DnsSuccess(ParseDnsReply(buf, static_cast<size_t>(n), id))) ms = static_cast<double>(t1.QuadPart - t0.QuadPart) * 1000.0 / static_cast<double>(f.QuadPart);
+            if (n <= 0) break; if (from.sin_addr.s_addr != a.sin_addr.s_addr || from.sin_port != htons(53)) continue;
+            if (!QueryPerformanceCounter(&t1)) break;
+            if (DnsSuccess(ParseDnsReply(buf, static_cast<size_t>(n), id, host))) ms = static_cast<double>(t1.QuadPart - t0.QuadPart) * 1000.0 / static_cast<double>(f.QuadPart);
             break;
         }
     }
@@ -110,34 +158,69 @@ double DnsLookup(const std::string& server, const std::string& host, uint16_t id
 } // namespace
 
 Json Net_Diagnostics() {
-    Json o = Json::object(); Json adapters = Json::array();
-    for (const auto& a : EnumAdapters()) {
+    Json o = Json::object();
+    WSADATA wsa{};
+    const int wsaStatus = WSAStartup(MAKEWORD(2, 2), &wsa);
+    if (wsaStatus != 0) {
+        o.set("error", "WSA_FAILED");
+        o.set("wsaCode", wsaStatus);
+        o.set("adapters", Json::array());
+        o.set("tcp", Json::object());
+        o.set("driver", Json::array());
+        return o;
+    }
+    struct WsaCleanup { ~WsaCleanup() { WSACleanup(); } } cleanup;
+
+    ULONG adapterError = NO_ERROR;
+    const auto adapterList = EnumAdapters(adapterError);
+    Json adapters = Json::array();
+    for (const auto& a : adapterList) {
         Json x = Json::object(); x.set("name", a.name); x.set("description", a.desc); x.set("type", a.type); x.set("guid", a.guid); x.set("up", a.up);
         x.set("dhcp", a.dhcp); x.set("mtu", a.mtu); x.set("rxMbps", a.rxMbps); x.set("txMbps", a.txMbps);
-        Json d = Json::array(); for (const auto& s : a.dns) d.push(Json(s)); x.set("dns", d);
-        Json g = Json::array(); for (const auto& s : a.gateways) g.push(Json(s)); x.set("gateways", g);
+        Json d = Json::array(); for (const auto& v : a.dns) d.push(Json(v)); x.set("dns", d);
+        Json g = Json::array(); for (const auto& v : a.gateways) g.push(Json(v)); x.set("gateways", g);
         adapters.push(x);
     }
     o.set("adapters", adapters);
+    if (adapterError != NO_ERROR) o.set("adapterError", static_cast<unsigned>(adapterError));
+
     const wchar_t* tp = L"SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters";
     Json tcp = Json::object();
-    const int tw = RegDwOr(HKEY_LOCAL_MACHINE, tp, L"TcpTimedWaitDelay"), mup = RegDwOr(HKEY_LOCAL_MACHINE, tp, L"MaxUserPort");
-    tcp.set("tcpTimedWaitDelay", tw); tcp.set("maxUserPort", mup);
-    // TcpAckFrequency / TCPNoDelay live under each interface key; report the strongest value found (-1 = not set anywhere)
-    int ack = -1, nodelay = -1; HKEY ik = nullptr;
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, (std::wstring(tp) + L"\\Interfaces").c_str(), 0, KEY_ENUMERATE_SUB_KEYS | KEY_WOW64_64KEY, &ik) == ERROR_SUCCESS) {
-        for (DWORD i = 0; i < 64; ++i) {
-            wchar_t sub[96]{}; DWORD n = 96; if (RegEnumKeyExW(ik, i, sub, &n, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
-            const std::wstring p = std::wstring(tp) + L"\\Interfaces\\" + sub;
-            int a = RegDwOr(HKEY_LOCAL_MACHINE, p.c_str(), L"TcpAckFrequency"), d = RegDwOr(HKEY_LOCAL_MACHINE, p.c_str(), L"TCPNoDelay");
-            if (a >= 0) ack = a; if (d >= 0) nodelay = d;
-        }
-        RegCloseKey(ik);
+    const auto twResult = ReadRegDword(HKEY_LOCAL_MACHINE, tp, L"TcpTimedWaitDelay");
+    const auto mupResult = ReadRegDword(HKEY_LOCAL_MACHINE, tp, L"MaxUserPort");
+    const int tw = twResult.value, mup = mupResult.value;
+    tcp.set("tcpTimedWaitDelay", tw); tcp.set("tcpTimedWaitDelayState", twResult.state);
+    tcp.set("maxUserPort", mup); tcp.set("maxUserPortState", mupResult.state);
+    if (twResult.state != std::string("valid") && twResult.state != std::string("not_set"))
+        tcp.set("tcpTimedWaitDelayError", twResult.error);
+    if (mupResult.state != std::string("valid") && mupResult.state != std::string("not_set"))
+        tcp.set("maxUserPortError", mupResult.error);
+
+    Json interfaceValues = Json::array();
+    int ack = -1, nodelay = -1;
+    for (const auto& adapter : adapterList) {
+        if (adapter.guid.empty()) continue;
+        const std::string normalizedGuid = GuidOnly(adapter.guid);\n        std::wstring guid(normalizedGuid.begin(), normalizedGuid.end());
+        const std::wstring path = std::wstring(tp) + L"\\Interfaces\\" + guid;
+        const auto aResult = ReadRegDword(HKEY_LOCAL_MACHINE, path.c_str(), L"TcpAckFrequency");
+        const auto dResult = ReadRegDword(HKEY_LOCAL_MACHINE, path.c_str(), L"TCPNoDelay");
+        const int a = aResult.value, d = dResult.value;
+        Json item = Json::object(); item.set("guid", adapter.guid); item.set("name", adapter.name);
+        item.set("tcpAckFrequency", a); item.set("tcpAckFrequencyState", aResult.state);
+        item.set("tcpNoDelay", d); item.set("tcpNoDelayState", dResult.state);
+        if (aResult.state != std::string("valid") && aResult.state != std::string("not_set"))
+            item.set("tcpAckFrequencyError", aResult.error);
+        if (dResult.state != std::string("valid") && dResult.state != std::string("not_set"))
+            item.set("tcpNoDelayError", dResult.error);
+        interfaceValues.push(item);
+        if (a >= 0 && ack < 0) ack = a;
+        if (d >= 0 && nodelay < 0) nodelay = d;
     }
+    tcp.set("interfaces", interfaceValues);
     tcp.set("tcpAckFrequency", ack); tcp.set("tcpNoDelay", nodelay);
     tcp.set("findings", TcpFindings(ack, nodelay, mup, tw));
     o.set("tcp", tcp);
-    o.set("driver", AdapterDriverKeys());
+    o.set("driver", AdapterDriverKeys(adapterList));
     return o;
 }
 
@@ -146,21 +229,26 @@ Json Net_DnsBenchmark() {
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) { out.set("error", "WSA_FAILED"); return out; }
     struct Srv { std::string ip, label; bool system; Json result; };
     std::vector<Srv> servers = { { "1.1.1.1", "Cloudflare", false, {} }, { "8.8.8.8", "Google", false, {} }, { "9.9.9.9", "Quad9", false, {} }, { "208.67.222.222", "OpenDNS", false, {} } };
-    for (const auto& a : EnumAdapters()) if (a.up) for (const auto& d : a.dns) {
+    ULONG adapterError = NO_ERROR;
+    const auto adapters = EnumAdapters(adapterError);
+    for (const auto& a : adapters) if (a.up) for (const auto& d : a.dns) {
         if (!IsIpv4(d)) continue;                                              // IPv4 resolvers only (fe80:: etc. skipped)
         bool dup = false; for (auto& s : servers) if (s.ip == d) { s.system = true; dup = true; }
         if (!dup && servers.size() < 8) servers.push_back({ d, "System DNS", true, {} });
     }
     static const char* const kHosts[] = { "www.google.com", "www.microsoft.com", "www.wikipedia.org" };   // fixed allowlist
     std::vector<std::thread> th;
-    for (auto& s : servers) th.emplace_back([&s] {
-        std::vector<double> ok; int sent = 0; uint16_t id = static_cast<uint16_t>(0x4000 + (GetTickCount() & 0xFFF));
-        for (const char* h : kHosts) {
-            DnsLookup(s.ip, h, id++);                                          // warm-up: fills the resolver cache, not counted
-            for (int i = 0; i < 4; ++i) { ++sent; double ms = DnsLookup(s.ip, h, id++); if (ms >= 0) ok.push_back(ms); }
-        }
-        s.result = SummarizeLatencies(ok, sent);
-    });
+    for (auto& s : servers) {
+        Srv* server = &s; // vector is stable now; capture the element address, not the loop reference variable
+        th.emplace_back([server] {
+            std::vector<double> ok; int sent = 0; uint16_t id = static_cast<uint16_t>(0x4000 + (GetTickCount() & 0xFFF));
+            for (const char* h : kHosts) {
+                DnsLookup(server->ip, h, id++);                                // warm-up: fills the resolver cache, not counted
+                for (int i = 0; i < 4; ++i) { ++sent; double ms = DnsLookup(server->ip, h, id++); if (ms >= 0) ok.push_back(ms); }
+            }
+            server->result = SummarizeLatencies(ok, sent);
+        });
+    }
     for (auto& t : th) t.join();
     WSACleanup();
     std::sort(servers.begin(), servers.end(), [](const Srv& a, const Srv& b) {
@@ -172,6 +260,7 @@ Json Net_DnsBenchmark() {
         if (s.system && o.getNumber("ok") > 0) sysBest = std::min(sysBest, o.getNumber("medianMs", 1e9));
     }
     out.set("servers", arr); out.set("hosts", 3); out.set("samplesPerHost", 4);
+    if (adapterError != NO_ERROR) out.set("adapterError", static_cast<unsigned>(adapterError));
     out.set("note", "Cached lookups (one warm-up per host). Measures resolver speed from this PC only; nothing was changed.");
     if (arr.size() && arr.at(0).getNumber("ok") > 0) {
         Json best = Json::object(); best.set("server", arr.at(0).getString("server")); best.set("label", arr.at(0).getString("label")); best.set("medianMs", arr.at(0).getNumber("medianMs"));

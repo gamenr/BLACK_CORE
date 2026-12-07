@@ -27,12 +27,17 @@ bool Bridge_Sync(const std::string& cmd, const Json& args, Json& data, std::stri
     else if (cmd == "benchAnalyze")     { data = Bench_Analyze(args.getString("file"), args.getString("label"), err); return true; }
     else if (cmd == "benchRuns")        { data = Bench_Runs(); return true; }
     else if (cmd == "benchCompare")     { data = Bench_Compare(args.getString("a"), args.getString("b"), err); return true; }
+    else if (cmd == "benchReport")      { data = Bench_Report(args.getString("a"), args.getString("b"), err); return true; }
+    else if (cmd == "benchExport")      { data = Bench_Export(args.getString("format"), args.getString("a"), args.getString("b"), err); return true; }
     else if (cmd == "openCaptures")     { ShellExecuteW(nullptr, L"open", SubDir(L"captures").c_str(), nullptr, nullptr, SW_SHOWNORMAL); data = Json::object(); return true; }
     // Gaming profiles
     else if (cmd == "getProfiles")      { data = Profile_List(); return true; }
     else if (cmd == "previewProfile")   { data = Profile_Preview(args.getString("profile"), args.getBool("optional"), err); return true; }
     else if (cmd == "applyProfile")     { data = Profile_Apply(args.getString("profile"), args.getBool("optional"), err); return true; }
     else if (cmd == "revertProfile")    { data = Profile_Revert(args.getString("profile"), err); return true; }
+    else if (cmd == "backupProfile")    { data = Profile_Backup(args.getString("profile"), err); return true; }
+    else if (cmd == "listProfileBackups") { data = Profile_BackupList(args.getString("profile"), err); return true; }
+    else if (cmd == "restoreProfile")   { data = Profile_Restore(args.getString("profile"), args.getString("name"), err); return true; }
     handled = false; return true;
 }
 

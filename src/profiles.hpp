@@ -7,4 +7,9 @@ Json Profile_List();
 Json Profile_Preview(const std::string& id, bool includeOptional, std::string& err);
 Json Profile_Apply(const std::string& id, bool includeOptional, std::string& err);
 Json Profile_Revert(const std::string& id, std::string& err);
+// Per-profile backup / restore (files: exports\\profile-backup-<id>-<unix ms>.json). Restore replays states through the transactional engine,
+// only for the profile's own member tweaks, after a safety backup of the current state.
+Json Profile_Backup(const std::string& id, std::string& err);
+Json Profile_BackupList(const std::string& id, std::string& err);
+Json Profile_Restore(const std::string& id, const std::string& name, std::string& err);
 } // namespace bc

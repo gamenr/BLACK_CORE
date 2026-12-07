@@ -6,6 +6,7 @@
 #include "txstore.hpp"
 #include "catalogmeta.hpp"
 #include "backuplogic.hpp"
+#include "recommend.hpp"
 #include <powrprof.h>
 #include <vector>
 #include <mutex>
@@ -500,6 +501,7 @@ Json Tweaks_Catalog() {
             o.set("minBuild", static_cast<unsigned>(m->minBuild)); o.set("windowsDefault", m->windowsDefault);
             o.set("documented", m->documented); o.set("source", m->source); o.set("note", m->note);
             o.set("admxFile", m->admxFile); o.set("admxPolicy", m->admxPolicy);
+            o.set("recommended", RecommendationJson(*m, t.risk, t.reboot));
         }
         Json ops = Json::array();
         for (const auto& op : t.ops) {
@@ -527,6 +529,7 @@ Json Tweaks_PolicyCatalog() {
         const TweakMeta* m = FindMeta(t.id); if (!m) continue;
         Json o = Json::object(); o.set("id", t.id); o.set("admxFile", m->admxFile); o.set("admxPolicy", m->admxPolicy);
         o.set("documented", m->documented); o.set("source", m->source); o.set("note", m->note);
+        o.set("windowsDefault", m->windowsDefault); o.set("recommended", RecommendationJson(*m, t.risk, t.reboot));
         std::string why; o.set("supported", TweakSupported(*m, bi, why));
         Json ops = Json::array(); bool anyExists = false, allMatch = !t.ops.empty();
         for (const auto& op : t.ops) {
