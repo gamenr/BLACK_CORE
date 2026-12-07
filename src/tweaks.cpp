@@ -73,39 +73,97 @@ bool NeedsAdmin(const Tweak& t) {
 }
 
 // ---------- registry primitives ----------
-struct Val { bool exists = false; bool unsupported = false; DWORD type = 0; DWORD dword = 0; std::wstring sz; };
+struct Val {
+    bool readOk = true;       // false means the value could not be inspected; never treat that as "not set"
+    LONG error = ERROR_SUCCESS;
+    bool exists = false;
+    bool unsupported = false;
+    DWORD type = 0;
+    DWORD dword = 0;
+    std::wstring sz;
+};
 
 Val ReadVal(const Op& op) {
     Val v; HKEY h = nullptr;
-    if (RegOpenKeyExW(op.root, op.path, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &h) != ERROR_SUCCESS) return v;
+    LONG r = RegOpenKeyExW(op.root, op.path, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &h);
+    if (r == ERROR_FILE_NOT_FOUND) return v; // missing key is a valid "not configured" state
+    if (r != ERROR_SUCCESS) { v.readOk = false; v.error = r; return v; }
+
     DWORD type = 0, size = 0;
-    if (RegQueryValueExW(h, op.name, nullptr, &type, nullptr, &size) == ERROR_SUCCESS) {
-        v.exists = true; v.type = type;
-        if (type == REG_DWORD && size == sizeof(DWORD)) {
-            RegQueryValueExW(h, op.name, nullptr, nullptr, reinterpret_cast<LPBYTE>(&v.dword), &size);
-        } else if (type == REG_SZ && size <= 4096) {
-            std::vector<wchar_t> buf(size / sizeof(wchar_t) + 2, L'\0');
-            DWORD sz2 = size;
-            if (RegQueryValueExW(h, op.name, nullptr, nullptr, reinterpret_cast<LPBYTE>(buf.data()), &sz2) == ERROR_SUCCESS) v.sz = buf.data();
-        } else v.unsupported = true;   // unknown type/size: refuse to touch
+    r = RegQueryValueExW(h, op.name, nullptr, &type, nullptr, &size);
+    if (r == ERROR_FILE_NOT_FOUND) { RegCloseKey(h); return v; }
+    if (r != ERROR_SUCCESS) {
+        v.readOk = false; v.error = r; RegCloseKey(h); return v;
     }
-    RegCloseKey(h); return v;
+
+    v.exists = true; v.type = type;
+    if (type == REG_DWORD) {
+        if (size != sizeof(DWORD)) v.unsupported = true;
+        else {
+            DWORD value = 0, actual = sizeof(value);
+            r = RegQueryValueExW(h, op.name, nullptr, nullptr, reinterpret_cast<LPBYTE>(&value), &actual);
+            if (r != ERROR_SUCCESS || actual != sizeof(DWORD)) {
+                v.readOk = false; v.error = r == ERROR_SUCCESS ? ERROR_INVALID_DATA : r;
+            } else v.dword = value;
+        }
+    } else if (type == REG_SZ) {
+        if (size > 4096 || (size % sizeof(wchar_t)) != 0) v.unsupported = true;
+        else {
+            std::vector<wchar_t> buf(size / sizeof(wchar_t) + 1, L'\0');
+            DWORD actual = size;
+            if (size != 0) {
+                r = RegQueryValueExW(h, op.name, nullptr, nullptr, reinterpret_cast<LPBYTE>(buf.data()), &actual);
+                if (r != ERROR_SUCCESS || actual > size || (actual % sizeof(wchar_t)) != 0) {
+                    v.readOk = false; v.error = r == ERROR_SUCCESS ? ERROR_INVALID_DATA : r;
+                } else {
+                    buf.back() = L'\0';
+                    const auto end = std::find(buf.begin(), buf.end(), L'\0');
+                    v.sz.assign(buf.begin(), end);
+                }
+            }
+        }
+    } else {
+        v.unsupported = true; // unknown registry type: refuse to overwrite or delete
+    }
+    RegCloseKey(h);
+    return v;
 }
+
 bool WriteVal(const Op& op, DWORD type, DWORD dword, const std::wstring& sz) {
     HKEY h = nullptr;
-    if (RegCreateKeyExW(op.root, op.path, 0, nullptr, 0, KEY_SET_VALUE | KEY_WOW64_64KEY, nullptr, &h, nullptr) != ERROR_SUCCESS) return false;
+    LONG open = RegCreateKeyExW(op.root, op.path, 0, nullptr, 0,
+        KEY_SET_VALUE | KEY_WOW64_64KEY, nullptr, &h, nullptr);
+    if (open != ERROR_SUCCESS) return false;
     LONG r;
-    if (type == REG_DWORD) r = RegSetValueExW(h, op.name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&dword), sizeof dword);
-    else r = RegSetValueExW(h, op.name, 0, REG_SZ, reinterpret_cast<const BYTE*>(sz.c_str()), static_cast<DWORD>((sz.size() + 1) * sizeof(wchar_t)));
-    RegCloseKey(h); return r == ERROR_SUCCESS;
+    if (type == REG_DWORD) {
+        r = RegSetValueExW(h, op.name, 0, REG_DWORD,
+            reinterpret_cast<const BYTE*>(&dword), sizeof dword);
+    } else if (type == REG_SZ) {
+        if (sz.size() > (4096 / sizeof(wchar_t)) - 1) { RegCloseKey(h); return false; }
+        r = RegSetValueExW(h, op.name, 0, REG_SZ,
+            reinterpret_cast<const BYTE*>(sz.c_str()), static_cast<DWORD>((sz.size() + 1) * sizeof(wchar_t)));
+    } else {
+        RegCloseKey(h); return false;
+    }
+    RegCloseKey(h);
+    if (r != ERROR_SUCCESS) return false;
+
+    // Read-after-write verification: a successful API return alone is not our commit condition.
+    Val check = ReadVal(op);
+    if (!check.readOk || !check.exists || check.unsupported || check.type != type) return false;
+    return type == REG_DWORD ? check.dword == dword : check.sz == sz;
 }
+
 bool DeleteVal(const Op& op) {
     HKEY h = nullptr;
     LONG o = RegOpenKeyExW(op.root, op.path, 0, KEY_SET_VALUE | KEY_WOW64_64KEY, &h);
     if (o == ERROR_FILE_NOT_FOUND) return true;
     if (o != ERROR_SUCCESS) return false;
     LONG r = RegDeleteValueW(h, op.name); RegCloseKey(h);
-    return r == ERROR_SUCCESS || r == ERROR_FILE_NOT_FOUND;
+    if (r != ERROR_SUCCESS && r != ERROR_FILE_NOT_FOUND) return false;
+    // Confirm deletion; access errors must not be mistaken for successful removal.
+    Val check = ReadVal(op);
+    return check.readOk && !check.exists;
 }
 std::wstring DxMerged(const std::wstring& existing) {
     // keep any other DirectX user settings; replace a conflicting SwapEffectUpgradeEnable entry
@@ -116,12 +174,13 @@ std::wstring DxMerged(const std::wstring& existing) {
     return out + kDxToken;
 }
 bool Matches(const Op& op, const Val& v) {
-    if (!v.exists || v.unsupported || v.type != op.type) return false;
+    if (!v.readOk || !v.exists || v.unsupported || v.type != op.type) return false;
     if (op.type == REG_DWORD) return v.dword == op.dword;
     if (op.dxMerge) return v.sz.find(op.sz) != std::wstring::npos;
     return v.sz == op.sz;
 }
 std::string ShowVal(const Val& v) {
+    if (!v.readOk) return "(read error: " + std::to_string(v.error) + ")";
     if (!v.exists) return "(not set)";
     if (v.unsupported) return "(unsupported type)";
     return v.type == REG_DWORD ? std::to_string(v.dword) : Narrow(v.sz);
@@ -340,6 +399,7 @@ Json Tweaks_Apply(const std::string& id, std::string& err) {
     Json tx = Json::object(); Json ops = Json::array(); std::vector<Val> before;
     for (const auto& op : t->ops) {
         Val v = ReadVal(op);
+        if (!v.readOk) { err = "REGISTRY_READ_FAILED"; return Json(); }
         if (v.unsupported || (v.exists && v.type != op.type)) { err = "UNEXPECTED_EXISTING_VALUE"; return Json(); }
         before.push_back(v);
         Json s = Json::object(); s.set("existed", v.exists);
@@ -571,16 +631,17 @@ Json Tweaks_PolicyCatalog() {
         o.set("documented", m->documented); o.set("source", m->source); o.set("note", m->note);
         o.set("windowsDefault", m->windowsDefault); o.set("recommended", RecommendationJson(*m, t.risk, t.reboot));
         std::string why; o.set("supported", TweakSupported(*m, bi, why));
-        Json ops = Json::array(); bool anyExists = false, allMatch = !t.ops.empty();
+        Json ops = Json::array(); bool anyExists = false, allMatch = !t.ops.empty(), readError = false;
         for (const auto& op : t.ops) {
-            Val v = ReadVal(op); anyExists = anyExists || v.exists; allMatch = allMatch && Matches(op, v);
+            Val v = ReadVal(op); readError = readError || !v.readOk;
+            anyExists = anyExists || v.exists; allMatch = allMatch && Matches(op, v);
             Json x = Json::object(); x.set("path", OpLabel(op)); x.set("current", ShowVal(v));
             x.set("target", op.type == REG_DWORD ? std::to_string(op.dword) : Narrow(op.sz)); ops.push(x);
         }
         const bool ours = FindLatest(t.id, "applied") != nullptr;
         // who owns the value? A value we did not write (domain GPO, MDM, another tool) must not be silently overridden.
-        const char* state = !anyExists ? "not_configured" : (allMatch ? (ours ? "applied_by_app" : "set_externally_same_value") : "set_externally_different_value");
-        o.set("state", state); o.set("conflict", anyExists && !allMatch && !ours);
+        const char* state = readError ? "read_error" : (!anyExists ? "not_configured" : (allMatch ? (ours ? "applied_by_app" : "set_externally_same_value") : "set_externally_different_value"));
+        o.set("state", state); o.set("conflict", !readError && anyExists && !allMatch && !ours);
         o.set("registry", ops);
         if (!EditionHasGpedit(bi.edition)) o.set("policyNote", "NO_GPEDIT_ON_THIS_EDITION");
         arr.push(o);

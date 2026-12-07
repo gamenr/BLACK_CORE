@@ -1,22 +1,24 @@
-BLACK//CORE Phase 1 patch — History / Transaction durability
+BLACK//CORE - Phase 1 Registry Error Handling Patch
 
-ไฟล์ที่แก้:
-  src/tweaks.cpp
+ไฟล์ในชุดนี้:
+- src/tweaks.cpp
+
+การแก้ไข:
+1) ReadVal แยกสถานะอ่าน Registry ไม่สำเร็จออกจากกรณีไม่มี Key/Value
+2) ตรวจผล RegQueryValueExW รอบอ่านข้อมูลจริง และตรวจขนาด/ชนิดข้อมูล
+3) ปฏิเสธ Registry type ที่ไม่รองรับ แทนการตีความว่าไม่มีค่า
+4) WriteVal ตรวจ read-after-write หลัง RegSetValueExW
+5) DeleteVal ตรวจ read-after-delete และไม่ถือว่า access error คือการลบสำเร็จ
+6) Apply หยุดด้วย REGISTRY_READ_FAILED หากอ่านค่าก่อน Snapshot ไม่สำเร็จ
+7) Policy Catalog แสดง read_error แทน not_configured เมื่ออ่าน Registry ไม่ได้
 
 วิธีใช้:
-1. สำรอง src/tweaks.cpp เดิมก่อน
-2. นำไฟล์ src/tweaks.cpp จากชุดนี้ไปแทนไฟล์เดิมในโปรเจกต์
-3. Build บน Windows ด้วย MSVC/CMake
-4. ทดสอบ Apply, Revert, Revert All และการกู้คืน pending transaction
+- สำรอง src/tweaks.cpp เดิม
+- นำไฟล์ src/tweaks.cpp จากชุดนี้ไปแทนไฟล์เดิม
+- Build ใหม่ด้วย: cmake --build build --config Release --clean-first
+- ทดสอบบนเครื่อง Windows ด้วยสิทธิ์ Standard User และ Administrator
 
-การเปลี่ยนแปลง:
-- ตรวจผล SetStatus และ SaveHist ก่อนรายงาน Apply/Revert สำเร็จ
-- Apply ที่บันทึกสถานะ applied ไม่สำเร็จ จะพยายาม Restore snapshot ทันที
-- Revert จะเขียนสถานะ pending ลง history ก่อนเริ่ม Restore (write-ahead)
-- หาก Revert หรือการบันทึกสถานะสุดท้ายล้มเหลว จะคงสถานะ pending เพื่อให้ Recovery ลองใหม่
-- คงชื่อ API และโครงสร้าง UI เดิม
-
-ข้อจำกัดการตรวจสอบ:
-- ยังไม่ได้ Build ด้วย MSVC บน Windows ในสภาพแวดล้อมนี้
-- ยังไม่ได้รัน Registry integration tests หรือ crash-recovery tests
-- Patch นี้แก้เฉพาะ History/Transaction handling ใน Phase 1 ไม่ได้ทำให้ Phase 1 ทั้งหมดผ่าน
+ข้อจำกัด:
+- เป็น Source Patch เท่านั้น ยังไม่ได้ Build ด้วย MSVC ในสภาพแวดล้อมนี้
+- ยังไม่ได้ทดสอบ Registry integration / rollback บน Windows จริง
+- อย่าถือว่า Phase 1 ผ่านทั้งหมดจนกว่าจะทดสอบ runtime ตามรายการ QA
