@@ -119,7 +119,7 @@ Json AdapterDriverKeys(const std::vector<Adapter>& adapters) {
         for (const wchar_t* key : kKeys) { std::wstring v; if (RegSz(k, key, v)) kw.set(Narrow(key), Narrow(v)); }
         o.set("keywords", kw);
         DWORD pnp = 0, sz = sizeof pnp, t = 0;
-        if (RegQueryValueExW(k, L"PnPCapabilities", nullptr, &t, reinterpret_cast<LPBYTE>(&pnp), &sz) == ERROR_SUCCESS && t == REG_DWORD) o.set("pnpCapabilities", static_cast<unsigned>(pnp));
+        if (RegQueryValueExW(k, L"PnPCapabilities", nullptr, &t, reinterpret_cast<LPBYTE>(&pnp), &sz) == ERROR_SUCCESS && t == REG_DWORD) o.set("pnpCapabilities", Json(static_cast<unsigned long long>(pnp)));
         Json f = Json::array();
         auto add = [&](const char* c) { Json x = Json::object(); x.set("code", c); x.set("severity", "info"); f.push(x); };
         if (kw.getString("*EEE") == "1") add("ADAPTER_EEE_ENABLED");                     // can add wake latency on some NICs
@@ -184,7 +184,7 @@ Json Net_Diagnostics() {
         adapters.push(x);
     }
     o.set("adapters", adapters);
-    if (adapterError != NO_ERROR) o.set("adapterError", static_cast<unsigned>(adapterError));
+    if (adapterError != NO_ERROR) o.set("adapterError", Json(static_cast<unsigned long long>(adapterError)));
 
     const wchar_t* tp = L"SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters";
     Json tcp = Json::object();
@@ -194,9 +194,9 @@ Json Net_Diagnostics() {
     tcp.set("tcpTimedWaitDelay", tw); tcp.set("tcpTimedWaitDelayState", twResult.state);
     tcp.set("maxUserPort", mup); tcp.set("maxUserPortState", mupResult.state);
     if (twResult.state != std::string("valid") && twResult.state != std::string("not_set"))
-        tcp.set("tcpTimedWaitDelayError", static_cast<unsigned int>(twResult.error));
+        tcp.set("tcpTimedWaitDelayError", Json(static_cast<unsigned long long>(twResult.error)));
     if (mupResult.state != std::string("valid") && mupResult.state != std::string("not_set"))
-        tcp.set("maxUserPortError", static_cast<unsigned int>(mupResult.error));
+        tcp.set("maxUserPortError", Json(static_cast<unsigned long long>(mupResult.error)));
 
     Json interfaceValues = Json::array();
     int ack = -1, nodelay = -1;
@@ -212,9 +212,9 @@ Json Net_Diagnostics() {
         item.set("tcpAckFrequency", a); item.set("tcpAckFrequencyState", aResult.state);
         item.set("tcpNoDelay", d); item.set("tcpNoDelayState", dResult.state);
         if (aResult.state != std::string("valid") && aResult.state != std::string("not_set"))
-            item.set("tcpAckFrequencyError", static_cast<unsigned int>(aResult.error));
+            item.set("tcpAckFrequencyError", Json(static_cast<unsigned long long>(aResult.error)));
         if (dResult.state != std::string("valid") && dResult.state != std::string("not_set"))
-            item.set("tcpNoDelayError", static_cast<unsigned int>(dResult.error));
+            item.set("tcpNoDelayError", Json(static_cast<unsigned long long>(dResult.error)));
         interfaceValues.push(item);
         if (a >= 0 && ack < 0) ack = a;
         if (d >= 0 && nodelay < 0) nodelay = d;
@@ -263,7 +263,7 @@ Json Net_DnsBenchmark() {
         if (s.system && o.getNumber("ok") > 0) sysBest = std::min(sysBest, o.getNumber("medianMs", 1e9));
     }
     out.set("servers", arr); out.set("hosts", 3); out.set("samplesPerHost", 4);
-    if (adapterError != NO_ERROR) out.set("adapterError", static_cast<unsigned>(adapterError));
+    if (adapterError != NO_ERROR) out.set("adapterError", Json(static_cast<unsigned long long>(adapterError)));
     out.set("note", "Cached lookups (one warm-up per host). Measures resolver speed from this PC only; nothing was changed.");
     if (arr.size() && arr.at(0).getNumber("ok") > 0) {
         Json best = Json::object(); best.set("server", arr.at(0).getString("server")); best.set("label", arr.at(0).getString("label")); best.set("medianMs", arr.at(0).getNumber("medianMs"));
