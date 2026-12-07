@@ -192,7 +192,7 @@ private:
                         if (!hex4(lo) || lo < 0xDC00 || lo > 0xDFFF) return false;
                         cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
                     } else if (cp >= 0xDC00 && cp <= 0xDFFF) return false;
-                    utf8(cp, o); break;
+                    tf8(cp, o); break;
                 }
                 default: return false;
                 }

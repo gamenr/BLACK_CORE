@@ -108,7 +108,9 @@ Json AdapterDriverKeys(const std::vector<Adapter>& adapters) {
         std::wstring desc, guid; if (!RegSz(k, L"DriverDesc", desc) || !RegSz(k, L"NetCfgInstanceId", guid)) { RegCloseKey(k); continue; }
         const std::string guidUtf8 = Narrow(guid);
         const bool isPresent = std::any_of(adapters.begin(), adapters.end(), [&](const Adapter& a) {
-            const auto adapterGuid = GuidOnly(a.guid);\n            const auto registryGuid = GuidOnly(guidUtf8);\n            return !_stricmp(adapterGuid.c_str(), registryGuid.c_str());
+            const auto adapterGuid = GuidOnly(a.guid);
+            const auto registryGuid = GuidOnly(guidUtf8);
+            return !_stricmp(adapterGuid.c_str(), registryGuid.c_str());
         });
         if (!isPresent) { RegCloseKey(k); continue; }
         Json o = Json::object(); o.set("description", Narrow(desc)); o.set("guid", Narrow(guid));
@@ -192,15 +194,16 @@ Json Net_Diagnostics() {
     tcp.set("tcpTimedWaitDelay", tw); tcp.set("tcpTimedWaitDelayState", twResult.state);
     tcp.set("maxUserPort", mup); tcp.set("maxUserPortState", mupResult.state);
     if (twResult.state != std::string("valid") && twResult.state != std::string("not_set"))
-        tcp.set("tcpTimedWaitDelayError", twResult.error);
+        tcp.set("tcpTimedWaitDelayError", static_cast<unsigned int>(twResult.error));
     if (mupResult.state != std::string("valid") && mupResult.state != std::string("not_set"))
-        tcp.set("maxUserPortError", mupResult.error);
+        tcp.set("maxUserPortError", static_cast<unsigned int>(mupResult.error));
 
     Json interfaceValues = Json::array();
     int ack = -1, nodelay = -1;
     for (const auto& adapter : adapterList) {
         if (adapter.guid.empty()) continue;
-        const std::string normalizedGuid = GuidOnly(adapter.guid);\n        std::wstring guid(normalizedGuid.begin(), normalizedGuid.end());
+        const std::string normalizedGuid = GuidOnly(adapter.guid);
+        std::wstring guid(normalizedGuid.begin(), normalizedGuid.end());
         const std::wstring path = std::wstring(tp) + L"\\Interfaces\\" + guid;
         const auto aResult = ReadRegDword(HKEY_LOCAL_MACHINE, path.c_str(), L"TcpAckFrequency");
         const auto dResult = ReadRegDword(HKEY_LOCAL_MACHINE, path.c_str(), L"TCPNoDelay");
@@ -209,9 +212,9 @@ Json Net_Diagnostics() {
         item.set("tcpAckFrequency", a); item.set("tcpAckFrequencyState", aResult.state);
         item.set("tcpNoDelay", d); item.set("tcpNoDelayState", dResult.state);
         if (aResult.state != std::string("valid") && aResult.state != std::string("not_set"))
-            item.set("tcpAckFrequencyError", aResult.error);
+            item.set("tcpAckFrequencyError", static_cast<unsigned int>(aResult.error));
         if (dResult.state != std::string("valid") && dResult.state != std::string("not_set"))
-            item.set("tcpNoDelayError", dResult.error);
+            item.set("tcpNoDelayError", static_cast<unsigned int>(dResult.error));
         interfaceValues.push(item);
         if (a >= 0 && ack < 0) ack = a;
         if (d >= 0 && nodelay < 0) nodelay = d;
