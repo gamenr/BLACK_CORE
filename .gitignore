@@ -1,4 +1,7 @@
-build/
+﻿build/
 release/
 packages/
 .tools/.test-bin/
+
+# CMake/MSBuild output is machine-specific and must never be committed.
+build-msvc/

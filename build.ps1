@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $root
 
@@ -7,6 +7,27 @@ Set-Location $root
 $buildDir = Join-Path $root "build-msvc"
 $logFile = Join-Path $root "build-latest.log"
 if (Test-Path $logFile) { Remove-Item $logFile -Force }
+
+# CMake caches are machine- and source-path-specific. Older repository copies
+# accidentally tracked build-msvc/CMakeCache.txt, which points at the original
+# developer directory and breaks GitHub Actions after checkout to D:\a\... .
+# Remove only this generated build directory when its cached source is stale.
+$cacheFile = Join-Path $buildDir "CMakeCache.txt"
+if (Test-Path -LiteralPath $cacheFile) {
+    $cacheText = Get-Content -LiteralPath $cacheFile -Raw
+    $sourceMatch = [regex]::Match(
+        $cacheText,
+        '(?m)^CMAKE_HOME_DIRECTORY:INTERNAL=(.*)$'
+    )
+    $cachedSource = if ($sourceMatch.Success) { $sourceMatch.Groups[1].Value.Trim() } else { "" }
+    $normalRoot = $root.Replace('/', '\').TrimEnd([char[]]@('\', '/'))
+    $normalCached = $cachedSource.Replace('/', '\').TrimEnd([char[]]@('\', '/'))
+    if ([string]::IsNullOrWhiteSpace($normalCached) -or
+        -not [string]::Equals($normalCached, $normalRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+        Write-Host "Stale CMake cache detected; removing generated build directory: $buildDir" -ForegroundColor Yellow
+        Remove-Item -LiteralPath $buildDir -Recurse -Force
+    }
+}
 
 function Invoke-NativeLogged {
     param([Parameter(Mandatory=$true)][string]$FilePath,

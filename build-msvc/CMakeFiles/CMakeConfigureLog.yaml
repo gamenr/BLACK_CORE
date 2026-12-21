@@ -70,9 +70,9 @@ events:
       The output was:
       0
       MSBuild version 17.14.60+43b635718 for .NET Framework
-      Build started 21/12/2569 18:58:43.
+      Build started 21/12/2569 19:29:41.
       
-      Project "E:\\Work\\BLACK_CORE_v0.4.0_TEST\\BLACK_CORE_phaseA_build_ci_fix_v3_1_FiveM_QoS\\BLACK_CORE_phaseA_build_ci_fix_v3\\BLACK_CORE\\build-msvc\\CMakeFiles\\4.4.4\\CompilerIdCXX\\CompilerIdCXX.vcxproj" on node 1 (default targets).
+      Project "E:\\Work\\BLACK_CORE_v0.4.0_TEST\\BLACK_CORE_CI_CACHE_FIX\\BLACK_CORE\\build-msvc\\CMakeFiles\\4.4.4\\CompilerIdCXX\\CompilerIdCXX.vcxproj" on node 1 (default targets).
       PrepareForBuild:
         Creating directory "Debug\\".
         Structured output is enabled. The formatting of compiler diagnostics will reflect the error hierarchy. See https://aka.ms/cpp/structured-output for more details.
@@ -85,7 +85,7 @@ events:
         CMakeCXXCompilerId.cpp
       Link:
         C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostX64\\x64\\link.exe /ERRORREPORT:QUEUE /OUT:".\\CompilerIdCXX.exe" /INCREMENTAL:NO /NOLOGO kernel32.lib user32.lib gdi32.lib winspool.lib comdlg32.lib advapi32.lib shell32.lib ole32.lib oleaut32.lib uuid.lib odbc32.lib odbccp32.lib /MANIFEST /MANIFESTUAC:"level='asInvoker' uiAccess='false'" /manifest:embed /PDB:".\\CompilerIdCXX.pdb" /SUBSYSTEM:CONSOLE /TLBID:1 /DYNAMICBASE /NXCOMPAT /IMPLIB:".\\CompilerIdCXX.lib" /MACHINE:X64 Debug\\CMakeCXXCompilerId.obj
-        CompilerIdCXX.vcxproj -> E:\\Work\\BLACK_CORE_v0.4.0_TEST\\BLACK_CORE_phaseA_build_ci_fix_v3_1_FiveM_QoS\\BLACK_CORE_phaseA_build_ci_fix_v3\\BLACK_CORE\\build-msvc\\CMakeFiles\\4.4.4\\CompilerIdCXX\\CompilerIdCXX.exe
+        CompilerIdCXX.vcxproj -> E:\\Work\\BLACK_CORE_v0.4.0_TEST\\BLACK_CORE_CI_CACHE_FIX\\BLACK_CORE\\build-msvc\\CMakeFiles\\4.4.4\\CompilerIdCXX\\CompilerIdCXX.exe
       PostBuildEvent:
         for %%i in (cl.exe) do @echo CMAKE_CXX_COMPILER=%%~$PATH:i
         :VCEnd
@@ -93,13 +93,13 @@ events:
       FinalizeBuildStatus:
         Deleting file "Debug\\CompilerIdCXX.tlog\\unsuccessfulbuild".
         Touching "Debug\\CompilerIdCXX.tlog\\CompilerIdCXX.lastbuildstate".
-      Done Building Project "E:\\Work\\BLACK_CORE_v0.4.0_TEST\\BLACK_CORE_phaseA_build_ci_fix_v3_1_FiveM_QoS\\BLACK_CORE_phaseA_build_ci_fix_v3\\BLACK_CORE\\build-msvc\\CMakeFiles\\4.4.4\\CompilerIdCXX\\CompilerIdCXX.vcxproj" (default targets).
+      Done Building Project "E:\\Work\\BLACK_CORE_v0.4.0_TEST\\BLACK_CORE_CI_CACHE_FIX\\BLACK_CORE\\build-msvc\\CMakeFiles\\4.4.4\\CompilerIdCXX\\CompilerIdCXX.vcxproj" (default targets).
       
       Build succeeded.
           0 Warning(s)
           0 Error(s)
       
-      Time Elapsed 00:00:01.48
+      Time Elapsed 00:00:01.37
       
       
       Compilation of the CXX compiler identification source "CMakeCXXCompilerId.cpp" produced "CompilerIdCXX.exe"
@@ -107,7 +107,7 @@ events:
       Compilation of the CXX compiler identification source "CMakeCXXCompilerId.cpp" produced "CompilerIdCXX.vcxproj"
       
       The CXX compiler identification is MSVC, found in:
-        E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE_phaseA_build_ci_fix_v3_1_FiveM_QoS/BLACK_CORE_phaseA_build_ci_fix_v3/BLACK_CORE/build-msvc/CMakeFiles/4.4.4/CompilerIdCXX/CompilerIdCXX.exe
+        E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE_CI_CACHE_FIX/BLACK_CORE/build-msvc/CMakeFiles/4.4.4/CompilerIdCXX/CompilerIdCXX.exe
       
   -
     kind: "find-v1"
@@ -736,8 +736,8 @@ events:
     checks:
       - "Detecting CXX compiler ABI info"
     directories:
-      source: "E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE_phaseA_build_ci_fix_v3_1_FiveM_QoS/BLACK_CORE_phaseA_build_ci_fix_v3/BLACK_CORE/build-msvc/CMakeFiles/CMakeScratch/TryCompile-0ihpvn"
-      binary: "E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE_phaseA_build_ci_fix_v3_1_FiveM_QoS/BLACK_CORE_phaseA_build_ci_fix_v3/BLACK_CORE/build-msvc/CMakeFiles/CMakeScratch/TryCompile-0ihpvn"
+      source: "E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE_CI_CACHE_FIX/BLACK_CORE/build-msvc/CMakeFiles/CMakeScratch/TryCompile-wcve9p"
+      binary: "E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE_CI_CACHE_FIX/BLACK_CORE/build-msvc/CMakeFiles/CMakeScratch/TryCompile-wcve9p"
     cmakeVariables:
       CMAKE_CXX_FLAGS: "/DWIN32 /D_WINDOWS /EHsc"
       CMAKE_CXX_FLAGS_DEBUG: "/Zi /Ob0 /Od /RTC1"
@@ -748,39 +748,39 @@ events:
       variable: "CMAKE_CXX_ABI_COMPILED"
       cached: false
       stdout: |
-        Change Dir: 'E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE_phaseA_build_ci_fix_v3_1_FiveM_QoS/BLACK_CORE_phaseA_build_ci_fix_v3/BLACK_CORE/build-msvc/CMakeFiles/CMakeScratch/TryCompile-0ihpvn'
+        Change Dir: 'E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE_CI_CACHE_FIX/BLACK_CORE/build-msvc/CMakeFiles/CMakeScratch/TryCompile-wcve9p'
         
-        Run Build Command(s): "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/MSBuild/Current/Bin/amd64/MSBuild.exe" cmTC_c7624.vcxproj /p:Configuration=Debug /p:Platform=x64 /p:VisualStudioVersion=17.0 /v:n
+        Run Build Command(s): "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/MSBuild/Current/Bin/amd64/MSBuild.exe" cmTC_9ae0b.vcxproj /p:Configuration=Debug /p:Platform=x64 /p:VisualStudioVersion=17.0 /v:n
         MSBuild version 17.14.60+43b635718 for .NET Framework
-        Build started 21/12/2569 18:58:44.
+        Build started 21/12/2569 19:29:42.
         
-        Project "E:\\Work\\BLACK_CORE_v0.4.0_TEST\\BLACK_CORE_phaseA_build_ci_fix_v3_1_FiveM_QoS\\BLACK_CORE_phaseA_build_ci_fix_v3\\BLACK_CORE\\build-msvc\\CMakeFiles\\CMakeScratch\\TryCompile-0ihpvn\\cmTC_c7624.vcxproj" on node 1 (default targets).
+        Project "E:\\Work\\BLACK_CORE_v0.4.0_TEST\\BLACK_CORE_CI_CACHE_FIX\\BLACK_CORE\\build-msvc\\CMakeFiles\\CMakeScratch\\TryCompile-wcve9p\\cmTC_9ae0b.vcxproj" on node 1 (default targets).
         PrepareForBuild:
           Structured output is enabled. The formatting of compiler diagnostics will reflect the error hierarchy. See https://aka.ms/cpp/structured-output for more details.
-          Creating directory "E:\\Work\\BLACK_CORE_v0.4.0_TEST\\BLACK_CORE_phaseA_build_ci_fix_v3_1_FiveM_QoS\\BLACK_CORE_phaseA_build_ci_fix_v3\\BLACK_CORE\\build-msvc\\CMakeFiles\\CMakeScratch\\TryCompile-0ihpvn\\Debug\\".
-          Creating directory "cmTC_c7624.dir\\Debug\\cmTC_c7624.tlog\\".
+          Creating directory "E:\\Work\\BLACK_CORE_v0.4.0_TEST\\BLACK_CORE_CI_CACHE_FIX\\BLACK_CORE\\build-msvc\\CMakeFiles\\CMakeScratch\\TryCompile-wcve9p\\Debug\\".
+          Creating directory "cmTC_9ae0b.dir\\Debug\\cmTC_9ae0b.tlog\\".
         InitializeBuildStatus:
-          Creating "cmTC_c7624.dir\\Debug\\cmTC_c7624.tlog\\unsuccessfulbuild" because "AlwaysCreate" was specified.
-          Touching "cmTC_c7624.dir\\Debug\\cmTC_c7624.tlog\\unsuccessfulbuild".
+          Creating "cmTC_9ae0b.dir\\Debug\\cmTC_9ae0b.tlog\\unsuccessfulbuild" because "AlwaysCreate" was specified.
+          Touching "cmTC_9ae0b.dir\\Debug\\cmTC_9ae0b.tlog\\unsuccessfulbuild".
         ClCompile:
-          C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostX64\\x64\\CL.exe /c /Zi /W1 /WX- /diagnostics:column /Od /Ob0 /D _MBCS /D WIN32 /D _WINDOWS /D _MBCS /D "CMAKE_INTDIR=\\"Debug\\"" /EHsc /RTC1 /MDd /Fo"cmTC_c7624.dir\\Debug\\\\" /Fd"cmTC_c7624.dir\\Debug\\vc143.pdb" /external:W1 /TP /errorReport:queue "C:\\Program Files\\CMake\\share\\cmake-4.4\\Modules\\CMakeCXXCompilerABI.cpp"
+          C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostX64\\x64\\CL.exe /c /Zi /W1 /WX- /diagnostics:column /Od /Ob0 /D _MBCS /D WIN32 /D _WINDOWS /D _MBCS /D "CMAKE_INTDIR=\\"Debug\\"" /EHsc /RTC1 /MDd /Fo"cmTC_9ae0b.dir\\Debug\\\\" /Fd"cmTC_9ae0b.dir\\Debug\\vc143.pdb" /external:W1 /TP /errorReport:queue "C:\\Program Files\\CMake\\share\\cmake-4.4\\Modules\\CMakeCXXCompilerABI.cpp"
           Microsoft (R) C/C++ Optimizing Compiler Version 19.44.35230 for x64
           Copyright (C) Microsoft Corporation.  All rights reserved.
-          cl /c /Zi /W1 /WX- /diagnostics:column /Od /Ob0 /D _MBCS /D WIN32 /D _WINDOWS /D _MBCS /D "CMAKE_INTDIR=\\"Debug\\"" /EHsc /RTC1 /MDd /Fo"cmTC_c7624.dir\\Debug\\\\" /Fd"cmTC_c7624.dir\\Debug\\vc143.pdb" /external:W1 /TP /errorReport:queue "C:\\Program Files\\CMake\\share\\cmake-4.4\\Modules\\CMakeCXXCompilerABI.cpp"
+          cl /c /Zi /W1 /WX- /diagnostics:column /Od /Ob0 /D _MBCS /D WIN32 /D _WINDOWS /D _MBCS /D "CMAKE_INTDIR=\\"Debug\\"" /EHsc /RTC1 /MDd /Fo"cmTC_9ae0b.dir\\Debug\\\\" /Fd"cmTC_9ae0b.dir\\Debug\\vc143.pdb" /external:W1 /TP /errorReport:queue "C:\\Program Files\\CMake\\share\\cmake-4.4\\Modules\\CMakeCXXCompilerABI.cpp"
           CMakeCXXCompilerABI.cpp
         Link:
-          C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostX64\\x64\\link.exe /OUT:"E:\\Work\\BLACK_CORE_v0.4.0_TEST\\BLACK_CORE_phaseA_build_ci_fix_v3_1_FiveM_QoS\\BLACK_CORE_phaseA_build_ci_fix_v3\\BLACK_CORE\\build-msvc\\CMakeFiles\\CMakeScratch\\TryCompile-0ihpvn\\Debug\\cmTC_c7624.exe" /INCREMENTAL /ILK:"cmTC_c7624.dir\\Debug\\cmTC_c7624.ilk" /NOLOGO kernel32.lib user32.lib gdi32.lib winspool.lib shell32.lib ole32.lib oleaut32.lib uuid.lib comdlg32.lib advapi32.lib /MANIFEST /MANIFESTUAC:"level='asInvoker' uiAccess='false'" /manifest:embed /DEBUG /PDB:"E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE_phaseA_build_ci_fix_v3_1_FiveM_QoS/BLACK_CORE_phaseA_build_ci_fix_v3/BLACK_CORE/build-msvc/CMakeFiles/CMakeScratch/TryCompile-0ihpvn/Debug/cmTC_c7624.pdb" /SUBSYSTEM:CONSOLE /TLBID:1 /IMPLIB:"E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE_phaseA_build_ci_fix_v3_1_FiveM_QoS/BLACK_CORE_phaseA_build_ci_fix_v3/BLACK_CORE/build-msvc/CMakeFiles/CMakeScratch/TryCompile-0ihpvn/Debug/cmTC_c7624.lib" /MACHINE:X64  /machine:x64 cmTC_c7624.dir\\Debug\\CMakeCXXCompilerABI.obj
-          cmTC_c7624.vcxproj -> E:\\Work\\BLACK_CORE_v0.4.0_TEST\\BLACK_CORE_phaseA_build_ci_fix_v3_1_FiveM_QoS\\BLACK_CORE_phaseA_build_ci_fix_v3\\BLACK_CORE\\build-msvc\\CMakeFiles\\CMakeScratch\\TryCompile-0ihpvn\\Debug\\cmTC_c7624.exe
+          C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostX64\\x64\\link.exe /OUT:"E:\\Work\\BLACK_CORE_v0.4.0_TEST\\BLACK_CORE_CI_CACHE_FIX\\BLACK_CORE\\build-msvc\\CMakeFiles\\CMakeScratch\\TryCompile-wcve9p\\Debug\\cmTC_9ae0b.exe" /INCREMENTAL /ILK:"cmTC_9ae0b.dir\\Debug\\cmTC_9ae0b.ilk" /NOLOGO kernel32.lib user32.lib gdi32.lib winspool.lib shell32.lib ole32.lib oleaut32.lib uuid.lib comdlg32.lib advapi32.lib /MANIFEST /MANIFESTUAC:"level='asInvoker' uiAccess='false'" /manifest:embed /DEBUG /PDB:"E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE_CI_CACHE_FIX/BLACK_CORE/build-msvc/CMakeFiles/CMakeScratch/TryCompile-wcve9p/Debug/cmTC_9ae0b.pdb" /SUBSYSTEM:CONSOLE /TLBID:1 /IMPLIB:"E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE_CI_CACHE_FIX/BLACK_CORE/build-msvc/CMakeFiles/CMakeScratch/TryCompile-wcve9p/Debug/cmTC_9ae0b.lib" /MACHINE:X64  /machine:x64 cmTC_9ae0b.dir\\Debug\\CMakeCXXCompilerABI.obj
+          cmTC_9ae0b.vcxproj -> E:\\Work\\BLACK_CORE_v0.4.0_TEST\\BLACK_CORE_CI_CACHE_FIX\\BLACK_CORE\\build-msvc\\CMakeFiles\\CMakeScratch\\TryCompile-wcve9p\\Debug\\cmTC_9ae0b.exe
         FinalizeBuildStatus:
-          Deleting file "cmTC_c7624.dir\\Debug\\cmTC_c7624.tlog\\unsuccessfulbuild".
-          Touching "cmTC_c7624.dir\\Debug\\cmTC_c7624.tlog\\cmTC_c7624.lastbuildstate".
-        Done Building Project "E:\\Work\\BLACK_CORE_v0.4.0_TEST\\BLACK_CORE_phaseA_build_ci_fix_v3_1_FiveM_QoS\\BLACK_CORE_phaseA_build_ci_fix_v3\\BLACK_CORE\\build-msvc\\CMakeFiles\\CMakeScratch\\TryCompile-0ihpvn\\cmTC_c7624.vcxproj" (default targets).
+          Deleting file "cmTC_9ae0b.dir\\Debug\\cmTC_9ae0b.tlog\\unsuccessfulbuild".
+          Touching "cmTC_9ae0b.dir\\Debug\\cmTC_9ae0b.tlog\\cmTC_9ae0b.lastbuildstate".
+        Done Building Project "E:\\Work\\BLACK_CORE_v0.4.0_TEST\\BLACK_CORE_CI_CACHE_FIX\\BLACK_CORE\\build-msvc\\CMakeFiles\\CMakeScratch\\TryCompile-wcve9p\\cmTC_9ae0b.vcxproj" (default targets).
         
         Build succeeded.
             0 Warning(s)
             0 Error(s)
         
-        Time Elapsed 00:00:01.18
+        Time Elapsed 00:00:01.30
         
       exitCode: 0
   -
@@ -793,7 +793,7 @@ events:
       Parsed CXX implicit link information:
         link line regex: [^( *|.*[/\\])(ld[0-9]*(|\\.[a-rt-z][a-z]*|\\.s[a-np-z][a-z]*|\\.so[a-z]+)|link\\.exe|lld-link(\\.exe)?|CMAKE_LINK_STARTFILE-NOTFOUND|([^/\\]+-)?ld|collect2)[^/\\]*( |$)]
         linker tool regex: [^[ 	]*(->|"|[0-9]+>[ 	-]*Build:[ 	0-9]+ ms[ 	]*)?[ 	]*(([^"]*[/\\])?(ld[0-9]*(|\\.[a-rt-z][a-z]*|\\.s[a-np-z][a-z]*|\\.so[a-z]+)|link\\.exe|lld-link(\\.exe)?))("|,| |$)]
-        link line: [  C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostX64\\x64\\link.exe /OUT:"E:\\Work\\BLACK_CORE_v0.4.0_TEST\\BLACK_CORE_phaseA_build_ci_fix_v3_1_FiveM_QoS\\BLACK_CORE_phaseA_build_ci_fix_v3\\BLACK_CORE\\build-msvc\\CMakeFiles\\CMakeScratch\\TryCompile-0ihpvn\\Debug\\cmTC_c7624.exe" /INCREMENTAL /ILK:"cmTC_c7624.dir\\Debug\\cmTC_c7624.ilk" /NOLOGO kernel32.lib user32.lib gdi32.lib winspool.lib shell32.lib ole32.lib oleaut32.lib uuid.lib comdlg32.lib advapi32.lib /MANIFEST /MANIFESTUAC:"level='asInvoker' uiAccess='false'" /manifest:embed /DEBUG /PDB:"E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE_phaseA_build_ci_fix_v3_1_FiveM_QoS/BLACK_CORE_phaseA_build_ci_fix_v3/BLACK_CORE/build-msvc/CMakeFiles/CMakeScratch/TryCompile-0ihpvn/Debug/cmTC_c7624.pdb" /SUBSYSTEM:CONSOLE /TLBID:1 /IMPLIB:"E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE_phaseA_build_ci_fix_v3_1_FiveM_QoS/BLACK_CORE_phaseA_build_ci_fix_v3/BLACK_CORE/build-msvc/CMakeFiles/CMakeScratch/TryCompile-0ihpvn/Debug/cmTC_c7624.lib" /MACHINE:X64  /machine:x64 cmTC_c7624.dir\\Debug\\CMakeCXXCompilerABI.obj] ==> linker [C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostX64\\x64\\link.exe]
+        link line: [  C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostX64\\x64\\link.exe /OUT:"E:\\Work\\BLACK_CORE_v0.4.0_TEST\\BLACK_CORE_CI_CACHE_FIX\\BLACK_CORE\\build-msvc\\CMakeFiles\\CMakeScratch\\TryCompile-wcve9p\\Debug\\cmTC_9ae0b.exe" /INCREMENTAL /ILK:"cmTC_9ae0b.dir\\Debug\\cmTC_9ae0b.ilk" /NOLOGO kernel32.lib user32.lib gdi32.lib winspool.lib shell32.lib ole32.lib oleaut32.lib uuid.lib comdlg32.lib advapi32.lib /MANIFEST /MANIFESTUAC:"level='asInvoker' uiAccess='false'" /manifest:embed /DEBUG /PDB:"E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE_CI_CACHE_FIX/BLACK_CORE/build-msvc/CMakeFiles/CMakeScratch/TryCompile-wcve9p/Debug/cmTC_9ae0b.pdb" /SUBSYSTEM:CONSOLE /TLBID:1 /IMPLIB:"E:/Work/BLACK_CORE_v0.4.0_TEST/BLACK_CORE_CI_CACHE_FIX/BLACK_CORE/build-msvc/CMakeFiles/CMakeScratch/TryCompile-wcve9p/Debug/cmTC_9ae0b.lib" /MACHINE:X64  /machine:x64 cmTC_9ae0b.dir\\Debug\\CMakeCXXCompilerABI.obj] ==> linker [C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Tools\\MSVC\\14.44.35207\\bin\\HostX64\\x64\\link.exe]
         linker tool for 'CXX': C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/MSVC/14.44.35207/bin/HostX64/x64/link.exe 
         implicit libs: []
         implicit objs: []

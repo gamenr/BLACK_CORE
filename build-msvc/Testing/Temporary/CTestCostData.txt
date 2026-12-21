@@ -1,11 +1,11 @@
-worker_executor_test 1 0.0255729
-netconfig_logic_test 1 0.006531
-fivemqos_test 1 0.0063466
-dnsproto_tests 1 0.0063163
-json_test 1 0.0061753
-backup_validation_test 1 0.0064349
-txstore_test 1 0.0085758
-txstore_safety_test 1 0.0073232
-updatelogic_test 1 0.0053968
-audit_test 1 0.0065311
+worker_executor_test 1 0.0268668
+netconfig_logic_test 1 0.0078926
+fivemqos_test 1 0.0080994
+dnsproto_tests 1 0.0098313
+json_test 1 0.0078659
+backup_validation_test 1 0.0074615
+txstore_test 1 0.0137188
+txstore_safety_test 1 0.0102215
+updatelogic_test 1 0.0068301
+audit_test 1 0.0080155
 ---
