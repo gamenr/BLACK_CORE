@@ -25,7 +25,10 @@ int main() {
     // pruning never drops applied/pending
     fs::remove_all(dir); fs::create_directories(dir);
     { TxStore s(file); s.push(tx("keepA", "game_mode", "applied")); s.push(tx("keepP", "hags", "pending"));
-      for (int i = 0; i < 400; ++i) s.push(tx("r" + std::to_string(i), "adid_off", "reverted")); assert(s.save());
+      for (int i = 0; i < 400; ++i) {
+          s.push(tx("r" + std::to_string(i), "adid_off", "reverted"));
+      }
+      assert(s.save());
       assert(s.size() == TxStore::kMaxEntries); assert(s.indexOf("keepA") >= 0 && s.indexOf("keepP") >= 0);
       TxStore s2(file); assert(s2.load() == TxStore::LoadResult::Ok); assert(s2.indexOf("keepA") >= 0); }
     // write-ahead failure reporting

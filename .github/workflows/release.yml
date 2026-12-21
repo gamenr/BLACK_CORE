@@ -1,5 +1,5 @@
 name: release
-# Push a tag like v0.5.1 -> builds, packages, checks the tag matches src/config.hpp, and publishes a GitHub Release
+# Push a tag matching VERSION, e.g. v0.5.4 -> builds, packages, checks the tag matches VERSION, and publishes a GitHub Release
 # with BLACK_CORE_portable_win-x64.zip + SHA256SUMS.txt (the two files the Launcher requires).
 # The repository must be PUBLIC (the Launcher never carries a token).
 on:
@@ -12,12 +12,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check tag matches BC_APP_VERSION
+      - name: Check tag matches VERSION
         shell: pwsh
         run: |
-          $m = Select-String -Path src/config.hpp -Pattern '#define BC_APP_VERSION "([^"]+)"'
-          $ver = $m.Matches[0].Groups[1].Value
-          if ("v$ver" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match BC_APP_VERSION v$ver in src/config.hpp" }
+          $ver = (Get-Content VERSION -Raw).Trim()
+          if ("v$ver" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match VERSION v$ver" }
       - name: Build + package (zip + SHA256SUMS.txt)
         shell: pwsh
         run: ./tools/make-release.ps1

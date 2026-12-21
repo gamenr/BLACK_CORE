@@ -1,6 +1,6 @@
 # Builds the first-time installer:  release\BLACK_CORE_Setup_<version>.exe   (needs Inno Setup 6.3+ / 7.x installed)
-#   .\tools\make-setup.ps1                 # uses build\Release (runs .\build.ps1 first if the build output is missing)
-#   .\tools\make-setup.ps1 -SkipBuild      # never run build.ps1, just package what is already in build\Release
+#   .\tools\make-setup.ps1                 # uses build-msvc\Release (runs .\build.ps1 first if the build output is missing)
+#   .\tools\make-setup.ps1 -SkipBuild      # never run build.ps1, just package what is already in build-msvc\Release
 #   .\tools\make-setup.ps1 -Iscc "C:\path\to\ISCC.exe"
 param(
     [string]$Iscc = "",
@@ -10,14 +10,13 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
-    # 1) version = src\config.hpp (the same number the Launcher compares against GitHub tags)
-    $cfg = Get-Content (Join-Path $root "src\config.hpp") -Raw
-    if ($cfg -notmatch '#define\s+BC_APP_VERSION\s+"([^"]+)"') { throw "BC_APP_VERSION not found in src\config.hpp" }
-    $ver = $Matches[1]
+    # 1) VERSION is the only authoritative release version.
+    $ver = (Get-Content (Join-Path $root "VERSION") -Raw).Trim()
+    if ($ver -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION must contain MAJOR.MINOR.PATCH" }
     Write-Host "Version: $ver"
 
     # 2) build output
-    $rel = Join-Path $root "build\Release"
+    $rel = Join-Path $root "build-msvc\Release"
     $needBuild = -not ((Test-Path (Join-Path $rel "BLACK_CORE.exe")) -and (Test-Path (Join-Path $rel "BLACK_CORE_Launcher.exe")))
     if ($needBuild -and -not $SkipBuild) { & (Join-Path $root "build.ps1") }
     foreach ($f in "BLACK_CORE.exe", "BLACK_CORE_Launcher.exe", "web\launcher.html", "web\index.html") {

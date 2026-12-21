@@ -1,3 +1,15 @@
+# FiveM QoS (DSCP) — all game builds
+
+New: `src/fivemqos.hpp` (portable, tested by `tests/fivemqos_test.cpp`), `src/network_qos.cpp` (Windows), bridge commands `getFivemQos`, `applyFivemQos {dscp: 46|34}`, `restoreFivemQos`, and a card on the Network page (EN/TH).
+
+- Exe names are **discovered**, not hard-coded: `%LOCALAPPDATA%\FiveM`, `...\FiveM.app`, plus the folder of any running FiveM process. Accepted names only: `FiveM.exe`, `FiveM_GTAProcess.exe`, `FiveM_b<3-5 digits>_GTAProcess.exe` (also `FiveMGTAProcess.exe`). Windows QoS does not accept wildcards, so one policy is created per exe found.
+- Registry: `HKLM\SOFTWARE\Policies\Microsoft\Windows\QoS\BLACKCORE_FiveM_<exe>` (DSCP value only; `Throttle Rate` = -1, the game is never capped).
+- Safety: admin required; write-ahead restore point (`network\restore-fivemqos.json`) -> write -> read-back verify -> auto-rollback; a policy with the same name that BLACK//CORE did not create is skipped, never overwritten; restore deletes only keys it owns whose `Application Name` still matches.
+- Optional outbound cap (`throttleMbps` 0/25/50/100/200, default 0): created through Windows' own `New-NetQosPolicy -ThrottleRateActionBitsPerSecond` (documented bits/s) instead of guessing the registry unit; read-back requires a positive Throttle Rate. Affects data SENT by the FiveM exes only.
+- Not included on purpose: per-process TCP tuning (Windows has none — TCP settings are system/adapter-wide).
+
+Not verified: Windows-side code was syntax-checked with mingw-w64 only, never run on Windows.
+
 # Changes in this drop (items 1-4 of the easy tier)
 
 Base: the uploaded `src_1.rar` (identical to `src.rar`). Version string in `config.hpp` was NOT changed (still 0.5.2).

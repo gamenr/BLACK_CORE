@@ -154,12 +154,15 @@ static void test_dns() {
     CHECK(q.size() == 12 + 1 + 7 + 1 + 3 + 1 + 4); CHECK(q[0] == 0xAB && q[1] == 0xCD); CHECK(q[2] == 1 && q[3] == 0); CHECK(q[5] == 1);
     CHECK(q[12] == 7 && q[13] == 'e'); CHECK(q[20] == 3 && q[24] == 0); CHECK(q[q.size() - 1] == 1 && q[q.size() - 3] == 1);
     CHECK(BuildDnsQuery(1, "bad name").empty());
-    uint8_t ok[12] = {0xAB, 0xCD, 0x81, 0x80, 0, 1, 0, 2, 0, 0, 0, 0};
-    CHECK(DnsSuccess(ParseDnsReply(ok, 12, 0xABCD))); CHECK(ParseDnsReply(ok, 12, 0xABCD).answers == 2);
-    CHECK(!ParseDnsReply(ok, 12, 0x1111).valid); CHECK(!ParseDnsReply(ok, 11, 0xABCD).valid);
-    uint8_t nx[12] = {0xAB, 0xCD, 0x81, 0x83, 0, 1, 0, 0, 0, 0, 0, 0}; CHECK(!DnsSuccess(ParseDnsReply(nx, 12, 0xABCD))); CHECK(ParseDnsReply(nx, 12, 0xABCD).rcode == 3);
-    uint8_t qr0[12] = {0xAB, 0xCD, 0x01, 0x00, 0, 1, 0, 1, 0, 0, 0, 0}; CHECK(!ParseDnsReply(qr0, 12, 0xABCD).valid);
-    Json s = SummarizeLatencies({5, 1, 3, 9}, 5); CHECK(s.getNumber("ok") == 4); CHECK(std::fabs(s.getNumber("lossPct") - 20.0) < 1e-9); CHECK(s.getNumber("medianMs") == 4.0); CHECK(s.getNumber("jitterMs") == 8.0);
+    auto ok = BuildDnsQuery(0xABCD, "example.com"); ok[2] = 0x81; ok[3] = 0x80; ok[7] = 2;
+    const uint8_t answer[] = {0xC0,0x0C,0,1,0,1,0,0,0,60,0,4,1,2,3,4};
+    ok.insert(ok.end(), answer, answer + sizeof(answer)); ok.insert(ok.end(), answer, answer + sizeof(answer));
+    CHECK(DnsSuccess(ParseDnsReply(ok.data(), ok.size(), 0xABCD, "example.com"))); CHECK(ParseDnsReply(ok.data(), ok.size(), 0xABCD, "example.com").answers == 2);
+    CHECK(!ParseDnsReply(ok.data(), ok.size(), 0x1111, "example.com").valid); CHECK(!ParseDnsReply(ok.data(), 11, 0xABCD, "example.com").valid);
+    auto nx = BuildDnsQuery(0xABCD, "example.com"); nx[2] = 0x81; nx[3] = 0x83;
+    CHECK(!DnsSuccess(ParseDnsReply(nx.data(), nx.size(), 0xABCD, "example.com"))); CHECK(ParseDnsReply(nx.data(), nx.size(), 0xABCD, "example.com").rcode == 3);
+    auto qr0 = BuildDnsQuery(0xABCD, "example.com"); CHECK(!ParseDnsReply(qr0.data(), qr0.size(), 0xABCD, "example.com").valid);
+    Json s = SummarizeLatencies({5, 1, 3, 9}, 5); CHECK(s.getNumber("ok") == 4); CHECK(std::fabs(s.getNumber("lossPct") - 20.0) < 1e-9); CHECK(s.getNumber("medianMs") == 4.0); CHECK(s.getNumber("jitterMs") == 4.0);
     Json e = SummarizeLatencies({}, 4); CHECK(e.getNumber("lossPct") == 100.0); CHECK(e.find("medianMs") == nullptr);
     CHECK(SummarizeLatencies({}, 0).getNumber("lossPct") == 100.0);
 }

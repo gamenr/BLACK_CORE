@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 #include <utility>
+#include <algorithm>
+#include <cctype>
 
 namespace bc {
 
@@ -15,15 +17,20 @@ struct BackupDoc { long long created = 0; size_t txCount = 0; std::vector<std::p
 inline bool ValidateBackup(const std::string& text, BackupDoc& out, std::string& err) {
     Json d; if (!Json::parse(text, d, 16u << 20) || !d.isObject()) { err = "BACKUP_NOT_JSON"; return false; }
     if (d.getString("format") != "black_core_backup") { err = "BACKUP_WRONG_FORMAT"; return false; }
-    if (static_cast<int>(d.getNumber("version")) != 1) { err = "BACKUP_UNSUPPORTED_VERSION"; return false; }
+    const Json* version = d.find("version");
+    if (!version || !version->isNumber() || version->asNumber() != 1.0) { err = "BACKUP_UNSUPPORTED_VERSION"; return false; }
     const Json* txs = d.find("txs"); const Json* st = d.find("states");
     if (!txs || !txs->isArray() || !st || !st->isArray()) { err = "BACKUP_INCOMPLETE"; return false; }
     if (d.getString("checksum") != TxStore::checksum(txs->dump())) { err = "BACKUP_CHECKSUM_MISMATCH"; return false; }
+    if (st->size() > 256) { err = "BACKUP_BAD_STATE"; return false; }
     BackupDoc b; b.created = static_cast<long long>(d.getNumber("created")); b.txCount = txs->size();
     for (size_t i = 0; i < st->size(); ++i) {
         const Json& e = st->at(i); const std::string id = e.getString("id");
-        if (id.empty() || id.size() > 64) { err = "BACKUP_BAD_STATE"; return false; }
-        b.states.emplace_back(id, e.getBool("applied"));
+        const Json* applied = e.find("applied");
+        if (!e.isObject() || id.empty() || id.size() > 64 || !applied || !applied->isBool()) { err = "BACKUP_BAD_STATE"; return false; }
+        for (unsigned char c : id) if (!(std::isalnum(c) || c == '_' || c == '-')) { err = "BACKUP_BAD_STATE"; return false; }
+        for (const auto& prior : b.states) if (prior.first == id) { err = "BACKUP_DUPLICATE_STATE"; return false; }
+        b.states.emplace_back(id, applied->asBool());
     }
     out = b; return true;
 }

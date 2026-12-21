@@ -7,6 +7,9 @@
 #include <memory>
 #include <mutex>
 #include <algorithm>
+#include <atomic>
+#include <thread>
+#include <cmath>
 
 namespace bc {
 namespace {
@@ -24,6 +27,37 @@ FrameStats FromJson(const Json& j) {
     s.low01Valid = j.getBool("low01Valid"); s.low01Fps = j.getNumber("low01Fps"); s.p99FrameMs = j.getNumber("p99FrameMs"); return s;
 }
 bool ValidRunId(const std::string& id) { if (id.empty() || id.size() > 64) return false; for (char c : id) if (!(isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_')) return false; return true; }
+}
+
+Json Bench_CpuRun(unsigned seconds, std::string& err) {
+    if (seconds < 1 || seconds > 10) { err = "BAD_DURATION"; return Json(); }
+    const unsigned hw = std::thread::hardware_concurrency();
+    const unsigned workers = std::max(1u, std::min(hw ? hw : 1u, 16u));
+    std::atomic<bool> start{false};
+    std::atomic<unsigned long long> total{0};
+    std::vector<std::thread> pool; pool.reserve(workers);
+    for (unsigned w = 0; w < workers; ++w) pool.emplace_back([&] {
+        unsigned long long local = 0x9E3779B97F4A7C15ULL;
+        while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
+        unsigned long long n = 0;
+        while (std::chrono::steady_clock::now() < until) {
+            // Fixed integer-mix workload; unsigned overflow is defined modulo 2^64.
+            local ^= local >> 12; local ^= local << 25; local ^= local >> 27;
+            local *= 0x2545F4914F6CDD1DULL; ++n;
+        }
+        total.fetch_add(n, std::memory_order_relaxed);
+        (void)local;
+    });
+    const auto t0 = std::chrono::steady_clock::now(); start.store(true, std::memory_order_release);
+    for (auto& t : pool) t.join();
+    const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    const unsigned long long ops = total.load();
+    Json out = Json::object(); out.set("kind", "cpu_integer_mix"); out.set("workers", workers);
+    out.set("secondsRequested", seconds); out.set("elapsedSec", elapsed);
+    out.set("iterations", ops); out.set("iterationsPerSec", elapsed > 0 ? static_cast<double>(ops) / elapsed : 0.0);
+    out.set("score", static_cast<double>(ops) / 1000000.0); out.set("note", "Synthetic CPU throughput score; compare only on the same power mode, thermal state and background workload.");
+    return out;
 }
 
 Json Bench_Captures() {

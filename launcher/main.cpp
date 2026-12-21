@@ -14,8 +14,10 @@
 #endif
 #include <WebView2.h>
 #include <atomic>
-#include <thread>
 #include <memory>
+#include <new>
+#include <new>
+#include "../src/worker_executor.hpp"
 #include <cctype>
 #include "../src/util.hpp"
 #include "../src/updater.hpp"
@@ -37,14 +39,18 @@ HWND g_hwnd = nullptr;
 ComPtr<ICoreWebView2Controller> g_controller;
 ComPtr<ICoreWebView2> g_webview;
 std::atomic<bool> g_checkBusy{ false }, g_dlBusy{ false }, g_cancel{ false }, g_installBusy{ false };
+std::atomic<bool> g_shuttingDown{ false };
+WorkerExecutor g_workers(3);
 bool g_recovered = false;   // an interrupted install was rolled back at start
 
 bool StartsWith(const std::wstring& s, const wchar_t* p) { return s.rfind(p, 0) == 0; }
 void PostToWeb(const Json& j) { if (g_webview) { const std::wstring w = Widen(j.dump()); g_webview->PostWebMessageAsJson(w.c_str()); } }
 // from worker threads: marshal to the UI thread
 void PostFromThread(const Json& j) {
-    auto* s = new std::wstring(Widen(j.dump()));
-    if (!g_hwnd || !PostMessageW(g_hwnd, WM_APP_RESULT, 0, reinterpret_cast<LPARAM>(s))) delete s;
+    if (g_shuttingDown.load()) return;
+    auto* s = new (std::nothrow) std::wstring(Widen(j.dump()));
+    if (!s) return;
+    if (g_shuttingDown.load() || !g_hwnd || !PostMessageW(g_hwnd, WM_APP_RESULT, 0, reinterpret_cast<LPARAM>(s))) delete s;
 }
 Json Reply(const std::string& id, bool ok, Json data, const std::string& err = "") {
     Json r = Json::object(); r.set("id", id); r.set("ok", ok);
@@ -71,26 +77,29 @@ void HandleMessage(const std::string& text) {
     else if (cmd == "check") {
         bool expected = false;
         if (!g_checkBusy.compare_exchange_strong(expected, true)) { err = "BUSY"; finish(Json()); return; }
-        std::thread([id] {
-            std::string e; Json d = Updater_Check(e);
+        if (!g_workers.Submit([id] {
+            std::string e; Json d;
+            try { d = Updater_Check(e); } catch (...) { e = "INTERNAL_ERROR"; }
             g_checkBusy = false;
             PostFromThread(e.empty() ? Reply(id, true, std::move(d)) : Reply(id, false, Json(), e));
-        }).detach();
+        })) { g_checkBusy = false; err = "BUSY"; finish(Json()); }
     }
     else if (cmd == "download") {
         bool expected = false;
         if (!g_dlBusy.compare_exchange_strong(expected, true)) { err = "BUSY"; finish(Json()); return; }
         g_cancel = false; finish(Json::object());   // acknowledge; progress + result arrive as events
-        std::thread([] {
-            std::string e;
-            Json d = Updater_Download([](const DownloadProgress& p) {
-                Json ev = Json::object(); ev.set("event", "progress"); ev.set("bytes", static_cast<unsigned long long>(p.bytes));
-                ev.set("total", static_cast<unsigned long long>(p.total)); ev.set("speed", p.speed); PostFromThread(ev);
-            }, g_cancel, e);
+        if (!g_workers.Submit([] {
+            std::string e; Json d;
+            try {
+                d = Updater_Download([](const DownloadProgress& p) {
+                    Json ev = Json::object(); ev.set("event", "progress"); ev.set("bytes", static_cast<unsigned long long>(p.bytes));
+                    ev.set("total", static_cast<unsigned long long>(p.total)); ev.set("speed", p.speed); PostFromThread(ev);
+                }, g_cancel, e);
+            } catch (...) { e = "INTERNAL_ERROR"; }
             Json ev = Json::object(); ev.set("event", "downloadDone"); ev.set("ok", e.empty());
             if (e.empty()) ev.set("result", d); else ev.set("error", e);
             g_dlBusy = false; PostFromThread(ev);
-        }).detach();
+        })) { g_dlBusy = false; err = "BUSY"; finish(Json()); }
     }
     else if (cmd == "cancelDownload") { g_cancel = true; finish(Json::object()); }
     else if (cmd == "openUpdates") { ShellExecuteW(nullptr, L"open", SubDir(L"updates").c_str(), nullptr, nullptr, SW_SHOWNORMAL); finish(Json::object()); }
@@ -100,13 +109,14 @@ void HandleMessage(const std::string& text) {
         bool expected = false;
         if (!g_installBusy.compare_exchange_strong(expected, true)) { err = "BUSY"; finish(Json()); return; }
         finish(Json::object());   // acknowledge; stages + result arrive as events
-        std::thread([] {
-            std::string e;
-            Json d = Installer_Install([](const char* st) { Json ev = Json::object(); ev.set("event", "installStage"); ev.set("stage", st); PostFromThread(ev); }, e);
+        if (!g_workers.Submit([] {
+            std::string e; Json d;
+            try { d = Installer_Install([](const char* st) { Json ev = Json::object(); ev.set("event", "installStage"); ev.set("stage", st); PostFromThread(ev); }, e); }
+            catch (...) { e = "INTERNAL_ERROR"; }
             Json ev = Json::object(); ev.set("event", "installDone"); ev.set("ok", e.empty());
             if (e.empty()) ev.set("result", d); else ev.set("error", e);
             g_installBusy = false; PostFromThread(ev);
-        }).detach();
+        })) { g_installBusy = false; err = "BUSY"; finish(Json()); }
     }
     else if (cmd == "getHistory") { finish(Updater_History()); }
     else if (cmd == "skipVersion") { Json d = Updater_SkipCurrent(err); finish(std::move(d)); }
@@ -175,7 +185,17 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_SIZE: ResizeWebView(); return 0;
     case WM_APP_RESULT: { std::unique_ptr<std::wstring> s(reinterpret_cast<std::wstring*>(lParam)); if (g_webview && s) g_webview->PostWebMessageAsJson(s->c_str()); return 0; }
     case WM_ERASEBKGND: return 1;
-    case WM_CLOSE: g_cancel = true; break;
+    case WM_CLOSE: {
+        if (!g_shuttingDown.exchange(true)) {
+            g_cancel = true; // allow an active download to stop before shutdown completes
+            g_workers.Shutdown(); // installer is deliberately allowed to finish its atomic install/rollback
+            MSG pending{};
+            while (PeekMessageW(&pending, hwnd, WM_APP_RESULT, WM_APP_RESULT, PM_REMOVE))
+                delete reinterpret_cast<std::wstring*>(pending.lParam);
+        }
+        DestroyWindow(hwnd);
+        return 0;
+    }
     case WM_DESTROY: g_hwnd = nullptr; PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(hwnd, msg, wParam, lParam);

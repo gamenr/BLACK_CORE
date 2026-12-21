@@ -25,61 +25,12 @@ function rpc(cmd, args = {}, timeout = 15000) {
     const to = setTimeout(() => { pending.delete(id); rej({ code: "TIMEOUT" }); }, timeout);
     pending.set(id, { res, rej, to });
     const msg = { id, cmd, args };
-    if (native) window.chrome.webview.postMessage(JSON.stringify(msg)); else Mock.handle(msg);
+    if (native) window.chrome.webview.postMessage(JSON.stringify(msg)); else { clearTimeout(to); pending.delete(id); rej({ code: "NO_BRIDGE" }); }
   });
 }
 if (native) window.chrome.webview.addEventListener("message", e => onMessage(e.data));
 const errText = e => T("err." + ((e && e.code) || "UNKNOWN")) ;
 
-/* ---------------- browser-preview mock (never used inside the real app) ---------------- */
-const Mock = (() => {
-  const defs = [
-    ["game_mode","performance","setting",0,false,false],["power_high","performance","setting",1,false,false],["hags","graphics","setting",1,true,true],
-    ["windowed_opt","graphics","setting",0,false,false],["gamedvr_user","graphics","setting",0,false,false],["gamedvr_policy","policy","policy",0,false,true],
-    ["bg_apps_policy","policy","policy",1,false,true],["do_http_only","policy","policy",0,false,true],["adid_off","privacy","setting",0,false,false]];
-  const targets = { game_mode:["HKCU\\Software\\Microsoft\\GameBar\\AutoGameModeEnabled","HKCU\\Software\\Microsoft\\GameBar\\AllowAutoGameMode"], power_high:["Active power plan"], hags:["HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers\\HwSchMode"],
-    windowed_opt:["HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences\\DirectXUserGlobalSettings"], gamedvr_user:["HKCU\\System\\GameConfigStore\\GameDVR_Enabled","HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR\\AppCaptureEnabled"],
-    gamedvr_policy:["HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\GameDVR\\AllowGameDVR"], bg_apps_policy:["HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy\\LetAppsRunInBackground"],
-    do_http_only:["HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization\\DODownloadMode"], adid_off:["HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo\\Enabled"] };
-  const nextVal = { power_high:"High performance", windowed_opt:"SwapEffectUpgradeEnable=1;", hags:"2", bg_apps_policy:"2" };
-  const elevated = new URLSearchParams(location.search).has("admin");
-  const st = {}; defs.forEach(d => st[d[0]] = { applied: false, tx: false });
-  const hist = []; let cpu = 22, gpu = 35, ram = 48, t0 = Date.now();
-  const walk = (v, s, lo, hi) => Math.max(lo, Math.min(hi, v + (Math.random() - 0.5) * s));
-  return { elevated, handle(m) {
-    const reply = (ok, data, error) => setTimeout(() => onMessage({ id: m.id, ok, data, error }), m.cmd === "ping" ? 2600 : 60);
-    const a = m.args || {};
-    switch (m.cmd) {
-    case "getTelemetry": cpu = walk(cpu, 14, 3, 96); gpu = walk(gpu, 18, 1, 99); ram = walk(ram, 2, 30, 80);
-      return reply(true, { cpu, gpu, ram, ramUsedGb: ram * 0.32, ramTotalGb: 32, vramPct: gpu * 0.6, gpus: [{ name: "Preview GPU 12GB", vramTotalGb: 12, vramUsedGb: gpu * 0.072 }],
-        cpuName: "Preview CPU 8-Core Processor", cores: 8, threads: 16, os: "Windows 11 25H2 (Build 26200)", build: 26200, edition: "Professional", arch: "x64", hags: 0, powerPlan: "Balanced", elevated,
-        adapters: [{ name: "Ethernet", description: "Preview Gigabit Ethernet", speedMbps: 1000, wifi: false }, { name: "Wi-Fi", description: "Preview Wi-Fi 6E Adapter", speedMbps: 1201, wifi: true }] });
-    case "getTweaks": return reply(true, { elevated, tweaks: defs.map(d => ({ id: d[0], category: d[1], kind: d[2], risk: d[3], reboot: d[4], admin: d[5], applied: st[d[0]].applied, revertable: st[d[0]].tx,
-        available: !(d[5] && !elevated), reason: d[5] && !elevated ? "needs_admin" : "" })) });
-    case "previewTweak": return reply(true, { id: a.tweak, changes: (targets[a.tweak] || []).map(t => ({ target: t, current: "(not set)", next: nextVal[a.tweak] || "0 / 1" })) });
-    case "applyTweak": setTimeout(() => { st[a.tweak].applied = true; st[a.tweak].tx = true; hist.unshift({ tx: "tx" + Date.now(), tweak: a.tweak, time: Date.now() / 1000, status: "applied" }); }, 0);
-      return reply(true, { id: a.tweak, reboot: defs.find(d => d[0] === a.tweak)[4] });
-    case "revertTweak": st[a.tweak].applied = false; st[a.tweak].tx = false; hist.forEach(h => { if (h.tweak === a.tweak && h.status === "applied") h.status = "reverted"; }); return reply(true, { id: a.tweak });
-    case "revertAll": { let n = 0; for (const k in st) if (st[k].tx) { st[k].applied = false; st[k].tx = false; n++; } hist.forEach(h => { if (h.status === "applied") h.status = "reverted"; }); return reply(true, { reverted: n, failed: 0 }); }
-    case "getHistory": return reply(true, { history: hist.slice(0, 50) });
-    case "ping": { const s = Array.from({ length: 10 }, () => 12 + Math.random() * 9); return reply(true, { target: ["1.1.1.1", "8.8.8.8", "9.9.9.9"][a.target | 0], sent: 10, lost: 0, samples: s, min: Math.min(...s), avg: s.reduce((x, y) => x + y) / 10, max: Math.max(...s), jitter: 2.4 }); }
-    case "recover": return reply(true, { unresolved: 0 });
-    case "getDiagnostics": return reply(true, {
-      compat: { detected: true, major: 10, build: 26200, ubr: 6899, displayVersion: "25H2", edition: "Professional", product: "Windows 11 Pro", family: "Windows 11", supportedOs: true, hagsOsSupported: true, arch: "x64", elevated },
-      cpu: { name: "Preview CPU 8-Core Processor", ratedMhz: 3600, logical: 16, groups: 1, cpuSets: { count: 16, cores: 8, parked: 0, efficiencyClasses: 1, hybrid: false },
-        clock: { avgMhz: 3580, peakMhz: 4700, maxMhz: 3600, limitMhz: 3600 }, power: { plan: "Balanced", boostMode: { ac: 2, dc: 1 }, minState: { ac: 5, dc: 5 }, maxState: { ac: 100, dc: 100 } },
-        scheduling: { win32PrioritySeparation: 2, systemResponsiveness: 20, networkThrottlingIndex: -1 } },
-      gpu: { adapters: [{ name: "Preview GPU 12GB", vendor: "NVIDIA", vramGb: 12, driver: "32.0.15.6094" }], nvidiaDetected: true, hwSchMode: -1, power: { plan: "Balanced", pcieLinkState: { ac: 1, dc: 2 } } },
-      services: { services: [{ name: "SysMain", display: "SysMain", present: true, state: "running", startType: "auto", dependsOn: [], activeDependents: [] },
-        { name: "DiagTrack", display: "Connected User Experiences and Telemetry", present: true, state: "running", startType: "auto", delayed: false, dependsOn: ["RpcSs"], activeDependents: [] },
-        { name: "WSearch", display: "Windows Search", present: true, state: "running", startType: "auto", delayed: true, dependsOn: ["RPCSS"], activeDependents: [] }] } });
-    case "exportBackup": return reply(true, { file: "C:\\Users\\you\\AppData\\Local\\BLACK_CORE\\exports\\history-export-preview.json", count: hist.length });
-    case "openExports": return reply(true, {});
-    case "relaunchAdmin": return reply(false, null, "ELEVATION_CANCELLED");
-    case "openLogs": return reply(true, {});
-    default: return reply(false, null, "UNKNOWN_COMMAND");
-    } } };
-})();
 
 /* ---------------- toasts, modal, FX overlay ---------------- */
 function toast(text, err) { const t = el("div", "toast" + (err ? " err" : ""), text); $("#toasts").appendChild(t); setTimeout(() => t.remove(), err ? 6500 : 4200); SFX.play(err ? "warn" : "notify"); }
@@ -130,12 +81,41 @@ async function runChange(id, revert) {
 /* ---------------- tweak cards ---------------- */
 let tweakData = { tweaks: [], elevated: false };
 let warnedHist = false;
-async function loadTweaks() { try { tweakData = await rpc("getTweaks"); renderTweaks(); if (tweakData.historyNote && !warnedHist) { warnedHist = true; const k = "warn." + tweakData.historyNote; if (has(k)) toast(T(k), true); } } catch (e) { toast(errText(e), true); } }
+async function loadTweaks() { try { tweakData = await rpc("getTweaks"); renderTweaks(); if (currentPage === "policy") renderPolicyStatus(); if (tweakData.historyNote && !warnedHist) { warnedHist = true; const k = "warn." + tweakData.historyNote; if (has(k)) toast(T(k), true); } } catch (e) { toast(errText(e), true); } }
+let policyCatalog = null;
+async function loadPolicyStatus() {
+  const box = $("#policyStatus"); if (!box) return;
+  box.replaceChildren(el("p", "muted", T("po.statusLoading")));
+  if (!native) { renderPolicyStatus(T("nt.nativeOnly")); return; }
+  try { policyCatalog = await rpc("getPolicyCatalog", {}, 12000); renderPolicyStatus(); }
+  catch (e) { renderPolicyStatus(errText(e)); }
+}
+function renderPolicyStatus(error) {
+  const box = $("#policyStatus"); if (!box) return; box.replaceChildren();
+  if (error) { box.appendChild(el("p", "muted", error)); return; }
+  const list = (tweakData.tweaks || []).filter(t => t.category === "policy");
+  const applied = list.filter(t => t.applied).length;
+  const pending = list.filter(t => t.pending).length;
+  const unsupported = list.filter(t => t.reason === "unsupported" || t.supported === false).length;
+  const adminRequired = list.filter(t => t.reason === "needs_admin").length;
+  const gp = policyCatalog && policyCatalog.gpedit;
+  const cells = [
+    [T("po.gpedit"), gp == null ? T("dg.na") : (gp ? T("po.gpeditYes") : T("po.gpeditNo"))],
+    [T("po.policyCount"), `${list.length}`],
+    [T("po.appliedCount"), `${applied} / ${list.length}`],
+    [T("po.pendingCount"), `${pending}`],
+    [T("po.adminCount"), `${adminRequired}`],
+    [T("po.unsupportedCount"), `${unsupported}`],
+    [T("po.edition"), policyCatalog && policyCatalog.edition ? policyCatalog.edition : T("dg.na")]
+  ];
+  cells.forEach(([k,v]) => { const item=el("div","status-item"); item.appendChild(el("small","",k)); item.appendChild(el("strong","",v)); box.appendChild(item); });
+  const details=$("#policyDetails"); if(details){details.replaceChildren();(policyCatalog?.policies||[]).forEach(p=>{const c=el("div","net-detail");c.appendChild(el("strong","",p.id+" · "+p.state+(p.conflict?" · CONFLICT":"")));c.appendChild(el("small","","Windows default: "+(p.windowsDefault||"—")));c.appendChild(el("small","","Recommended: "+(p.recommended?JSON.stringify(p.recommended):"—")));const a=p.admx||{};c.appendChild(el("small","","ADMX: "+p.admxFile+" / "+p.admxPolicy+" · "+(a.parsed?"parsed":"not available on this Windows image")));if(a.displayName)c.appendChild(el("small","","Policy: "+a.displayName));if(a.explainText)c.appendChild(el("small","",a.explainText));if(a.registryKey)c.appendChild(el("small","","Registry: "+a.registryKey+"\\"+(a.valueName||"")));(p.observedSources||[]).forEach(v=>{if(v.exists)c.appendChild(el("small","",v.source+": "+v.type+" = "+v.value));});c.appendChild(el("small","muted",p.precedenceNote||""));details.appendChild(c);});if(!(policyCatalog?.policies||[]).length)details.appendChild(el("p","muted","No policy definitions in the current catalog."));}
+}
 function renderTweaks() {
-  const perf = $("#tweaksPerf"), pol = $("#tweaksPolicy"), inp = $("#tweaksInput"); perf.replaceChildren(); pol.replaceChildren(); if (inp) inp.replaceChildren();
+  const perf = $("#tweaksPerf"), pol = $("#tweaksPolicy"), reg = $("#tweaksRegistry"); perf.replaceChildren(); pol.replaceChildren(); if (reg) reg.replaceChildren();
   let ip = 0, iq = 0, ir = 0;
   $("#pendingBanner").hidden = !tweakData.tweaks.some(t => t.pending);
-  tweakData.tweaks.forEach(tw => { const isPol = tw.category === "policy", isInput = tw.category === "input"; const target = isInput ? inp : (isPol ? pol : perf); if (target) target.appendChild(tweakCard(tw, isInput ? ++ir : (isPol ? ++iq : ++ip))); });
+  tweakData.tweaks.forEach(tw => { const isPol = tw.category === "policy", isReg = tw.category === "registry"; const target = isReg ? reg : (isPol ? pol : perf); if (target) target.appendChild(tweakCard(tw, isReg ? ++ir : (isPol ? ++iq : ++ip))); });
 }
 function tweakCard(tw, n) {
   const c = el("article", "card tw" + (tw.applied ? " is-applied" : "") + (tw.pending ? " is-pending" : ""));
@@ -217,8 +197,37 @@ function renderDiagnostics(d) {
     rows.push([T("dg.hags"), g.hwSchMode === 2 ? T("hags.on") : g.hwSchMode === 1 ? T("hags.off") : T("hags.default")]);
     rows.push([T("dg.pcie"), dgPair(g.power && g.power.pcieLinkState, v => has("dg.pcie" + v) ? T("dg.pcie" + v) : String(v))]);
     rows.push([T("dg.nvidia"), yn(g.nvidiaDetected)]);
+    const nv = g.nvidia, na = T("dg.na"), has_ = v => v !== undefined && v !== null;
+    if (nv && nv.available) (nv.devices || []).forEach(dv => {
+      rows.push([T("hw.device"), dv.name || "NVIDIA"]);
+      if (has_(dv.tempC)) rows.push([T("hw.temp"), `${dv.tempC} °C`]);
+      if (has_(dv.graphicsMhz)) rows.push([T("hw.gclock"), `${dv.graphicsMhz} MHz` + (has_(dv.graphicsMaxMhz) ? ` · ${T("hw.max")} ${dv.graphicsMaxMhz} MHz` : "")]);
+      if (has_(dv.memoryMhz)) rows.push([T("hw.mclock"), `${dv.memoryMhz} MHz`]);
+      if (has_(dv.powerW)) rows.push([T("hw.power"), `${Number(dv.powerW).toFixed(1)} W` + (has_(dv.powerLimitW) ? ` · ${T("hw.limit")} ${Number(dv.powerLimitW).toFixed(0)} W` : "")]);
+      if (has_(dv.gpuUtilPct)) rows.push([T("hw.util"), `${dv.gpuUtilPct}% / ${has_(dv.memUtilPct) ? dv.memUtilPct + "%" : na}`]);
+      if (has_(dv.pstate)) rows.push([T("hw.pstate"), "P" + dv.pstate]);
+      if (Array.isArray(dv.throttleReasons)) rows.push([T("hw.throttle"), dv.throttleReasons.length ? dv.throttleReasons.map(r => has("hw.thr." + r) ? T("hw.thr." + r) : r).join(", ") : T("hw.noThrottle")]);
+    });
+    else if (g.nvidiaDetected && nv) rows.push([T("hw.nvml"), has("hw.nvmlReason." + nv.reason) ? T("hw.nvmlReason." + nv.reason) : String(nv.reason || na)]);
+    else if (!g.nvidiaDetected && (g.adapters || []).length) rows.push([T("hw.sensors"), T("hw.nonNvidia")]);
     dgFill("#diagGpu", rows);
   } else dgFill("#diagGpu", [[T("dg.gpu"), T("dg.sectionFail")]]);
+  const findingBox = $("#diagFindings");
+  if (findingBox) {
+    findingBox.replaceChildren();
+    const findings = [
+      ...((p && p.findings) || []).map(f => ({...f, area:"CPU"})),
+      ...((g && g.findings) || []).map(f => ({...f, area:"GPU"}))
+    ];
+    if (!findings.length) findingBox.appendChild(el("p","muted",T("dg.noFindings")));
+    findings.forEach(f => {
+      const row=el("div","status-line");
+      row.appendChild(el("span","status-dot " + (f.severity === "warn" ? "warn" : "info")));
+      const body=el("div"); body.appendChild(el("strong","",T("dg.finding."+f.code)));
+      body.appendChild(el("small","",`${f.area} · ${T(f.severity === "warn" ? "dg.severityWarn" : "dg.severityInfo")}`));
+      row.appendChild(body); findingBox.appendChild(row);
+    });
+  }
   const t = $("#diagSvc"); t.replaceChildren();
   const hd = el("div", "trow thead"); [T("dg.svName"), T("dg.svDetail"), T("dg.svState"), T("dg.svStart")].forEach(x => hd.appendChild(el("span", "", x))); t.appendChild(hd);
   const list = (d.services && d.services.services) || [];
@@ -321,6 +330,57 @@ function renderAdapters() {
   list.forEach(a => { const r = el("div", "adapter"); const l = el("div"); l.appendChild(el("strong", "", a.name)); l.appendChild(el("small", "", a.description));
     const rt = el("div"); rt.style.textAlign = "right"; rt.appendChild(el("strong", "", a.speedMbps ? a.speedMbps + " Mbps" : "—")); rt.appendChild(el("small", "", a.wifi ? T("nt.wifi") : T("nt.eth"))); r.appendChild(l); r.appendChild(rt); box.appendChild(r); });
 }
+let networkConfigData = null;
+async function loadNetworkConfig() {
+  const status=$("#netConfigStatus"); if(!status)return; status.textContent="Loading network configuration…";
+  if(!native){status.textContent=T("nt.nativeOnly");return;}
+  try{networkConfigData=await rpc("getNetworkConfig",{},20000);const sel=$("#netAdapterSelect");sel.replaceChildren();(networkConfigData.adapters||[]).forEach(a=>{const o=document.createElement("option");o.value=a.guid;o.textContent=`${a.name} · MTU ${a.mtu} · ${a.up?"Up":"Down"}`;sel.appendChild(o);});const syncAdapter=()=>{const a=(networkConfigData.adapters||[]).find(x=>x.guid===sel.value);if(a){$("#netDnsServers").value=(a.dns||[]).join(", ");$("#netMtuValue").value=a.mtu||1500;}};sel.onchange=syncAdapter;syncAdapter();if(networkConfigData.tcpReadable)$("#netTcpLevel").value=networkConfigData.tcpAutoTuning;status.textContent=`Admin: ${networkConfigData.elevated?"yes":"no"} · TCP auto-tuning: ${networkConfigData.tcpAutoTuning} · ${networkConfigData.dnsScope} · ${networkConfigData.mtuScope}`;}
+  catch(e){status.textContent=errText(e);}
+}
+async function applyNetworkConfig(action){
+  const guid=$("#netAdapterSelect").value;let args={action};
+  if(action==="dns"){const servers=$("#netDnsServers").value.split(",").map(x=>x.trim()).filter(Boolean);args.guid=guid;args.servers=servers;if(!servers.length){toast("Enter at least one IPv4 DNS server.",true);return;}}
+  if(action==="mtu"){args.guid=guid;args.value=Number($("#netMtuValue").value);}
+  if(action==="tcp")args.value=$("#netTcpLevel").value;
+  if(!window.confirm(`Apply ${action.toUpperCase()} network change? A restore point will be saved first.`))return;
+  const status=$("#netConfigStatus");status.textContent=`Applying ${action}…`;
+  try{const r=await rpc("applyNetworkConfig",args,30000);status.textContent=`Applied ${action}. Restore point: ${r.restorePoint||"saved"}.`;await Promise.all([loadNetworkConfig(),loadNetworkDiagnostics()]);}
+  catch(e){status.textContent=errText(e);toast(errText(e),true);}
+}
+async function restoreNetworkConfig(action){const guid=$("#netAdapterSelect").value;if((action==="dns"||action==="mtu")&&!guid){toast("Select an adapter first.",true);return;}if(!window.confirm(`Restore the saved ${action.toUpperCase()} network settings?`))return;const status=$("#netConfigStatus");status.textContent=`Restoring ${action}…`;try{await rpc("restoreNetworkConfig",{action,guid},30000);status.textContent=`${action.toUpperCase()} restored.`;await Promise.all([loadNetworkConfig(),loadNetworkDiagnostics()]);}catch(e){status.textContent=errText(e);toast(errText(e),true);}}
+// ---- FiveM QoS (DSCP) : exe names are discovered by the native side from files/processes, never typed in the UI ----
+async function loadFivemQos(keepStatus) {
+  const box=$("#qosList"),status=$("#qosStatus"); if(!box)return;
+  if(!native){box.textContent=T("nt.nativeOnly");return;}
+  box.textContent=T("qos.scanning");
+  try{
+    const d=await rpc("getFivemQos",{},20000); box.replaceChildren();
+    if(d.hasRestorePoint){$("#qosDscp").value=String(d.dscp);$("#qosThrottle").value=String(d.throttleMbps||0);}
+    if(!(d.discovered||[]).length){box.textContent=T("qos.none");}
+    (d.discovered||[]).forEach(x=>{const r=document.createElement("div");r.textContent=`${x.exe} · ${T("qos.st."+x.state)}${x.running?" · "+T("qos.running"):""}`;box.appendChild(r);});
+    (d.stale||[]).forEach(x=>{const r=document.createElement("div");r.textContent=`${x.exe} · ${T("qos.st.stale")}`;box.appendChild(r);});
+    if(!keepStatus)status.textContent=`Admin: ${d.elevated?"yes":"no"}`;
+  }catch(e){box.textContent=errText(e);}
+}
+async function applyFivemQos() {
+  if(!window.confirm(T("qos.confirmApply")))return;
+  const status=$("#qosStatus");status.textContent=T("qos.applying");
+  try{const r=await rpc("applyFivemQos",{dscp:Number($("#qosDscp").value),throttleMbps:Number($("#qosThrottle").value)},90000);
+    status.textContent=`${T("qos.applied")}: ${(r.applied||[]).join(", ")}${(r.skipped||[]).length?" · "+T("qos.skipped")+": "+r.skipped.map(s=>s.exe).join(", "):""}. ${T("qos.refreshNote")}`;
+    await loadFivemQos(true);}
+  catch(e){status.textContent=errText(e);toast(errText(e),true);}
+}
+async function restoreFivemQos() {
+  if(!window.confirm(T("qos.confirmRestore")))return;
+  const status=$("#qosStatus");
+  try{const r=await rpc("restoreFivemQos",{},30000);status.textContent=`${T("qos.restored")}: ${r.removed}`;await loadFivemQos(true);}
+  catch(e){status.textContent=errText(e);toast(errText(e),true);}
+}
+async function runPathMtu(){const box=$("#netPathMtuResult");box.textContent="Testing DF path MTU…";try{const r=await rpc("networkPathMtu",{target:$("#netMtuTarget").value.trim()},20000);box.textContent=r.conclusive?`Estimated IPv4 path MTU: ${r.estimatedIpv4Mtu} bytes (payload ${r.maxPayloadBytes}).`:(r.state||"Inconclusive");}catch(e){box.textContent=errText(e);}}
+let networkBaseline=null;
+async function captureNetworkSample(){const monitor1=await rpc("networkMonitor",{},20000);await sleep(1100);const monitor=await rpc("networkMonitor",{},20000);const dns=await rpc("dnsBenchmark",{},90000);const gateway=(monitor.gateways||[]).find(g=>g.state==="ok")||null;const system=(dns.servers||[]).filter(s=>s.system&&s.ok>0).map(s=>Number(s.medianMs));const avgDns=system.length?system.reduce((a,b)=>a+b,0)/system.length:null;return {monitor,dns,gateway,avgDns};}
+async function runNetworkBeforeAfter(after){const box=$("#netCompareResult");box.textContent=after?"Capturing AFTER measurements…":"Capturing BEFORE baseline…";try{const sample=await captureNetworkSample();if(!after){networkBaseline=sample;box.textContent=`Baseline saved · Gateway: ${sample.gateway?sample.gateway.avgMs+" ms":"unavailable"} · System DNS median avg: ${sample.avgDns==null?"unavailable":sample.avgDns.toFixed(1)+" ms"}.`;return;}if(!networkBaseline){box.textContent="Capture BEFORE first.";return;}const before=networkBaseline;const delta=(a,b)=>a==null||b==null?"n/a":`${(b-a)>0?"+":""}${(b-a).toFixed(1)} ms`;const bg=before.gateway?.avgMs??null,ag=sample.gateway?.avgMs??null;const bl=before.gateway?.lossPercent??null,al=sample.gateway?.lossPercent??null;const dnsDelta=delta(before.avgDns,sample.avgDns);const rate=sample.monitor.rateReady?`Passive link traffic: ↓ ${Number(sample.monitor.downloadMbps).toFixed(2)} / ↑ ${Number(sample.monitor.uploadMbps).toFixed(2)} Mbps`:`Passive link traffic: sampling not ready`;box.textContent=`Gateway RTT change: ${delta(bg,ag)} · loss change: ${bl==null||al==null?"n/a":(al-bl).toFixed(1)+" percentage points"} · system DNS median-average change: ${dnsDelta}. ${rate}. Compare under similar workload; these are observations, not proof of game latency improvement.`;}catch(e){box.textContent=errText(e);}}
+
 function buildPingButtons() {
   const row = $("#pingBtns"); row.replaceChildren();
   ["1.1.1.1 · Cloudflare", "8.8.8.8 · Google", "9.9.9.9 · Quad9"].forEach((n, i) => { const b = el("button", "btn ghost", n); b.onclick = () => runPing(i); row.appendChild(b); });
@@ -341,25 +401,51 @@ async function loadNetworkDiagnostics() {
     rows.forEach(r => { const card = el("div", "net-detail"); card.appendChild(el("strong", "", r[0])); for (let i=1;i<r.length;i++) card.appendChild(el("small", "", r[i])); box.appendChild(card); });
     const tcp = d.tcp || {}; const tcpCard = el("div", "net-detail"); tcpCard.appendChild(el("strong", "", T("nt.tcpState")));
     tcpCard.appendChild(el("small", "", `TcpTimedWaitDelay: ${tcp.tcpTimedWaitDelayState === "valid" ? tcp.tcpTimedWaitDelay : tcp.tcpTimedWaitDelayState || "—"} · MaxUserPort: ${tcp.maxUserPortState === "valid" ? tcp.maxUserPort : tcp.maxUserPortState || "—"}`));
-    const firstIf = (tcp.interfaces || [])[0] || {};
-    tcpCard.appendChild(el("small", "", `TCPNoDelay: ${firstIf.tcpNoDelayState || "—"} · TcpAckFrequency: ${firstIf.tcpAckFrequencyState || "—"}`)); box.appendChild(tcpCard);
+    const tcpVal = (v, st) => st === "valid" ? String(v) : (st === "not_set" ? T("nx.notSet") : (st || "—"));
+    (tcp.interfaces || []).forEach(it => tcpCard.appendChild(el("small", "", T("nx.tcpIf", { n: it.name || it.guid, a: tcpVal(it.tcpNoDelay, it.tcpNoDelayState), b: tcpVal(it.tcpAckFrequency, it.tcpAckFrequencyState) }))));
+    box.appendChild(tcpCard);
+    const kwVal = (k, v) => {
+      if (v === undefined || v === null || v === "") return T("nx.absent");
+      if (k === "*FlowControl") return has("nx.fc." + v) ? T("nx.fc." + v) : T("nx.raw", { v });
+      if (k === "*SpeedDuplex") return v === "0" ? T("nx.auto") : T("nx.raw", { v });
+      return v === "1" ? T("nx.on") : v === "0" ? T("nx.off") : T("nx.raw", { v });
+    };
+    const KW = [["*RSS", "nx.kw.rss"], ["*InterruptModeration", "nx.kw.im"], ["*EEE", "nx.kw.eee"], ["*FlowControl", "nx.kw.fc"], ["*GreenEthernet", "nx.kw.green"], ["*WakeOnMagicPacket", "nx.kw.wol"], ["*SpeedDuplex", "nx.kw.sd"]];
+    (d.driver || []).forEach(dr => { const card = el("div", "net-detail"); card.appendChild(el("strong", "", dr.description || dr.guid || "—"));
+      KW.forEach(([k, lab]) => card.appendChild(el("small", "", `${T(lab)}: ${kwVal(k, (dr.keywords || {})[k])}`))); box.appendChild(card); });
+    if ((d.driver || []).length) box.appendChild(el("p", "muted small", T("nx.driverNote")));
+    const netFindings=[...(tcp.findings||[]),...((d.driver||[]).flatMap(a=>a.findings||[]))];
+    netFindings.forEach(f=>{const row=el("div","status-line");row.appendChild(el("span","status-dot "+(f.severity==="warn"?"warn":"info")));const body=el("div");body.appendChild(el("strong","",T("nt.finding."+f.code)));body.appendChild(el("small","",T(f.severity==="warn"?"dg.severityWarn":"dg.severityInfo")));row.appendChild(body);box.appendChild(row);});
+    if (d.adapterError) box.appendChild(el("p","muted",T("nt.adapterQueryError",{code:d.adapterError})));
   } catch (e) { box.replaceChildren(el("p", "muted", errText(e))); }
 }
-let netMonitorBusy = false; const netHistory = [];
-async function sampleNetworkMonitor() {
-  if (!native || currentPage !== "network" || netMonitorBusy) return; netMonitorBusy = true;
-  try { const r = await rpc("networkMonitor", {}, 12000); if (r.error) throw {code:r.error};
-    const gateways = r.gateways || [], good = gateways.filter(g => g.state === "ok");
-    const avg = good.length ? good.reduce((a,g)=>a+g.avgMs,0)/good.length : null;
-    const loss = good.length ? good.reduce((a,g)=>a+g.lossPercent,0)/good.length : (gateways.length ? 100 : null);
-    const jitter = good.length ? good.reduce((a,g)=>a+g.jitterMs,0)/good.length : null;
-    $("#netDown").textContent = r.rateReady ? Number(r.downloadMbps).toFixed(2) : "…"; $("#netUp").textContent = r.rateReady ? Number(r.uploadMbps).toFixed(2) : "…";
-    $("#netGateway").textContent = avg == null ? "—" : avg.toFixed(1); $("#netLoss").textContent = loss == null ? "—" : loss.toFixed(1); $("#netJitter").textContent = jitter == null ? "—" : jitter.toFixed(1);
-    $("#netLiveState").textContent = "LIVE"; $("#netMonitorNote").textContent = good.length ? (r.rateReady ? "Live sample · " : "Initializing interface counters · ") + good.map(g=>g.gateway).join(", ") : "No gateway ICMP replies. Router may block ICMP; throughput counters remain independent.";
-    netHistory.push({down:r.rateReady?r.downloadMbps:null,up:r.rateReady?r.uploadMbps:null,latency:avg}); if(netHistory.length>60) netHistory.shift(); drawNetworkHistory();
-  } catch(e) { $("#netLiveState").textContent = "ERROR"; $("#netMonitorNote").textContent = errText(e); } finally { netMonitorBusy=false; }
+async function loadNetworkMonitor() {
+  const box=$("#networkMonitor"); if (!box) return;
+  box.replaceChildren(el("p","muted",T("nt.monitorLoading")));
+  if (!native) { box.replaceChildren(el("p","muted",T("nt.nativeOnly"))); return; }
+  try { renderNetworkMonitor(await rpc("networkMonitor", {}, 20000)); }
+  catch(e) { box.replaceChildren(el("p","muted",errText(e))); }
 }
-function drawNetworkHistory() { const c=$("#netHistory"); if(!c)return; const dpr=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*dpr;c.height=h*dpr;const x=c.getContext("2d");x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,w,h);const vals=netHistory.map(v=>v.latency).filter(v=>v!=null);if(vals.length<2)return;const max=Math.max(1,...vals)*1.15;x.beginPath();vals.forEach((v,i)=>{const px=i*w/Math.max(1,vals.length-1),py=h-(v/max)*(h-6)-3;i?x.lineTo(px,py):x.moveTo(px,py)});x.strokeStyle="currentColor";x.lineWidth=1.5;x.stroke(); }
+function renderNetworkMonitor(data) {
+  const box=$("#networkMonitor"); if (!box) return; box.replaceChildren();
+  if (!data || data.error) { box.appendChild(el("p","muted",data && data.error ? data.error : T("nt.monitorUnavailable"))); return; }
+  const cells=[
+    [T("nt.activeInterfaces"),String(data.activeInterfaces ?? 0)],
+    [T("nt.download"),data.rateReady ? `${Number(data.downloadMbps||0).toFixed(2)} Mbps` : T("nt.firstSample")],
+    [T("nt.upload"),data.rateReady ? `${Number(data.uploadMbps||0).toFixed(2)} Mbps` : T("nt.firstSample")]
+  ];
+  cells.forEach(([k,v])=>{const item=el("div","status-item");item.appendChild(el("small","",k));item.appendChild(el("strong","",v));box.appendChild(item);});
+  const gateways=data.gateways||[];
+  gateways.forEach(g=>{
+    const row=el("div","status-line");
+    row.appendChild(el("span","status-dot "+(g.state==="ok"?"good":"warn")));
+    const body=el("div"); body.appendChild(el("strong","",`${T("nt.gateway")} ${g.gateway||"—"}`));
+    const detail=g.state==="ok" ? T("nx.gwDetail",{min:Number(g.minMs||0).toFixed(0),avg:Number(g.avgMs||0).toFixed(1),max:Number(g.maxMs||0).toFixed(0),j:Number(g.jitterMs||0).toFixed(1),l:Number(g.lossPercent||0).toFixed(0)}) : T("nt.gatewayNoReply");
+    body.appendChild(el("small","",detail)); row.appendChild(body); box.appendChild(row);
+  });
+  if (!gateways.length) box.appendChild(el("p","muted",T("nt.noGateway")));
+  box.appendChild(el("p","muted small",T("nt.monitorCaveat")));
+}
 async function runDnsBenchmark() {
   const btn = $("#dnsBenchmarkBtn"), box = $("#dnsResults"); if (!btn || !box) return;
   if (!native) { box.replaceChildren(el("p", "muted", T("nt.nativeOnly"))); return; }
@@ -393,6 +479,328 @@ function renderPing(r) {
   x.fillStyle = "#fff"; s.forEach((v, i) => { const px = 4 + (w - 8) * i / (s.length - 1), py = h - 4 - (h - 8) * (v - mn) / Math.max(1, mx - mn); x.fillRect(px - 2, py - 2, 4, 4); });
 }
 
+/* ---------------- gaming profiles ---------------- */
+let profileData = { profiles: [] }, profileBusy = false;
+const profileOpt = {}, profileRes = {}, profileBk = {};   // per profile id: include-optional flag, last result, open backup list
+async function loadProfiles() {
+  if (!native) { renderProfiles(); return; }
+  try { profileData = await rpc("getProfiles", {}, 12000); renderProfiles(); } catch (e) { renderProfiles(errText(e)); }
+}
+function renderProfiles(msg) {
+  const box = $("#profileList"); if (!box) return; box.replaceChildren();
+  const list = profileData.profiles || [];
+  if (msg || !list.length) { box.appendChild(el("p", "muted", msg || (native ? T("bk.empty") : T("nt.nativeOnly")))); return; }
+  list.forEach((p, i) => box.appendChild(profileCard(p, i + 1)));
+}
+const tweakName = id => has("tw." + id + ".name") ? T("tw." + id + ".name") : id;
+const profileIncluded = p => (p.members || []).filter(m => !m.optional || profileOpt[p.id]);
+function profileRisk(p) { return Math.max(0, ...profileIncluded(p).filter(m => !m.applied).map(m => m.risk || 0)); }
+function profileCard(p, n) {
+  const members = p.members || [], optCount = members.filter(m => m.optional).length;
+  const allApplied = p.totalCount > 0 && p.appliedCount === p.totalCount;
+  const c = el("article", "card tw gm" + (allApplied ? " is-applied" : ""));
+  const head = el("div", "tw-head"), left = el("div");
+  left.appendChild(el("div", "tw-no", "PROFILE " + String(n).padStart(2, "0")));
+  left.appendChild(el("h3", "", p.name)); head.appendChild(left);
+  const b = el("div", "badges"); const det = el("span", "badge", T("gm.det." + (p.detected || "unknown"))); det.title = T("gm.detNote"); b.appendChild(det); head.appendChild(b); c.appendChild(head);
+  (p.notes || []).forEach(k => { if (has("gm.note." + k)) c.appendChild(el("div", "caveat", T("gm.note." + k))); });
+  const lst = el("div", "gm-members"); lst.appendChild(el("div", "tw-no", T("gm.members")));
+  members.forEach(m => {
+    const r = el("div", "gm-m" + (m.applied ? " on" : "") + (m.available === false ? " off" : "")); r.appendChild(el("i"));
+    r.appendChild(el("span", "", tweakName(m.tweak) + (m.optional ? " · " + T("gm.optional") : "")));
+    if (m.available === false) r.appendChild(el("small", "", T(m.reason === "unsupported" ? "gm.reasonUnsupported" : "gm.reasonAdmin"))); else r.appendChild(el("small", "", ""));
+    lst.appendChild(r);
+  });
+  c.appendChild(lst);
+  if (optCount) {
+    const lb = el("label", "gm-opt"), cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!profileOpt[p.id];
+    cb.onchange = () => { profileOpt[p.id] = cb.checked; renderProfiles(); }; lb.appendChild(cb); lb.appendChild(el("span", "", T("gm.optToggle", { n: optCount }))); c.appendChild(lb);
+  }
+  const res = profileRes[p.id];
+  if (res) {
+    const sub = el("div", "gm-sub"); sub.appendChild(el("div", "eyebrow", T("gm.lastRun")));
+    (res.results || []).forEach(r => { const row = el("div", "gm-row"); row.appendChild(el("span", "", tweakName(r.tweak)));
+      row.appendChild(el("span", "", has("gm.res." + r.result) ? T("gm.res." + r.result) : (has("err." + r.result) ? T("err." + r.result) : r.result))); row.appendChild(el("span", "")); sub.appendChild(row); });
+    c.appendChild(sub);
+  }
+  const bk = profileBk[p.id]; if (bk) c.appendChild(backupPanel(p, bk));
+  const foot = el("div", "tw-foot"); foot.appendChild(el("span", "state-chip" + (allApplied ? " on" : ""), T("gm.applied", { a: p.appliedCount, t: p.totalCount })));
+  const act = el("div", "gm-actions");
+  const mk = (cls, key, fn) => { const x = el("button", "btn" + (cls ? " " + cls : ""), T(key)); x.disabled = profileBusy; x.onclick = fn; act.appendChild(x); return x; };
+  mk("", "gm.apply", () => profileApply(p));
+  mk("ghost", "gm.revert", () => profileRevert(p));
+  mk("ghost", "gm.backup", () => profileBackupNow(p));
+  mk("ghost", bk ? "gm.hideBackups" : "gm.restore", () => toggleBackups(p));
+  foot.appendChild(act); c.appendChild(foot); return c;
+}
+function backupPanel(p, bk) {
+  const sub = el("div", "gm-sub");
+  if (bk.loading) { sub.appendChild(el("p", "muted", T("gm.loadingBackups"))); return sub; }
+  if (bk.error) { sub.appendChild(el("p", "muted", bk.error)); return sub; }
+  const list = (bk.list || []).slice().sort((x, y) => (y.created || 0) - (x.created || 0));
+  if (!list.length) { sub.appendChild(el("p", "muted", T("gm.noBackups"))); return sub; }
+  list.forEach(f => {
+    const row = el("div", "gm-row" + (f.valid ? "" : " bad")); const when = backupDate(f);
+    row.appendChild(el("span", "mono", when)); row.appendChild(el("span", "", f.valid ? T("gm.bkTweaks", { n: f.tweaks }) : T("gm.bkInvalid") + " · " + (has("err." + f.error) ? T("err." + f.error) : T("gm.bkBadFile"))));
+    if (f.valid) { const x = el("button", "btn ghost", T("gm.bkUse")); x.disabled = profileBusy; x.onclick = () => profileRestore(p, f); row.appendChild(x); } else row.appendChild(el("span", ""));
+    sub.appendChild(row);
+  });
+  return sub;
+}
+function backupDate(f) {
+  let ms = f.created ? f.created * 1000 : 0;
+  if (!ms) { const m = /-(\d+)\.json$/.exec(f.name || ""); if (m) ms = Number(m[1]); }
+  return ms ? new Date(ms).toLocaleString(LANG.cur === "th" ? "th-TH" : "en-GB") : (f.name || "—");
+}
+async function toggleBackups(p) {
+  if (profileBk[p.id]) { delete profileBk[p.id]; renderProfiles(); return; }
+  profileBk[p.id] = { loading: true }; renderProfiles();
+  try { const d = await rpc("listProfileBackups", { profile: p.id }, 10000); profileBk[p.id] = { list: d.backups || [] }; }
+  catch (e) { profileBk[p.id] = { error: errText(e) }; }
+  renderProfiles();
+}
+async function profileRun(cmd, args, stages, timeout) {   // shared FX + rpc + refresh wrapper; returns result or null
+  if (profileBusy) return null; profileBusy = true; renderProfiles();
+  const motion = document.body.dataset.motion !== "off", revert = stages === "revert";
+  FX.show(revert ? "reverting" : "arming"); SFX.play(revert ? "revert" : "arming"); await sleep(motion ? 520 : 50);
+  if (!revert) { FX.set("applying"); SFX.play("applying"); }
+  let r = null;
+  try {
+    r = await rpc(cmd, args, timeout);
+    FX.set(r.failed > 0 ? "failed" : (revert ? "reverted" : "verified")); SFX.play(r.failed > 0 ? "failed" : (revert ? "notify" : "verified")); await sleep(motion ? 950 : 100);
+  } catch (e) { FX.set("failed"); SFX.play("failed"); await sleep(motion ? 1000 : 100); toast(errText(e), true); }
+  FX.hide(); profileBusy = false; return r;
+}
+function profileAfter(p, r, key, extra) {
+  profileRes[p.id] = r;
+  toast(T(key, extra || { ok: r.ok, failed: r.failed, kept: r.kept || 0 }), r.failed > 0);
+  if (r.reboot) toast(T("gm.toast.reboot"));
+  if (r.warning === "PROFILE_STATE_NOT_SAVED") toast(T("gm.toast.noState"), true);
+}
+async function profileApply(p) {
+  const includeOpt = !!profileOpt[p.id]; let pv;
+  try { pv = await rpc("previewProfile", { profile: p.id, optional: includeOpt }); } catch (e) { toast(errText(e), true); return; }
+  const changes = []; (pv.tweaks || []).forEach(t => (t.changes || []).forEach(c => changes.push(c)));
+  if (!changes.length) { toast(T("gm.nothingToChange")); return; }
+  const ok = await confirmModal({ kind: T("gm.kind"), title: p.name, desc: T("gm.confirmApply", { n: p.name, c: changes.length }), changes,
+    note: (p.notes || []).map(k => has("gm.note." + k) ? T("gm.note." + k) : "").filter(Boolean).join("  "), risk: profileRisk(p), okKey: "md.confirm" });
+  if (!ok) return;
+  const r = await profileRun("applyProfile", { profile: p.id, optional: includeOpt }, "apply", 60000);
+  if (r) profileAfter(p, r, "gm.toast.applied");
+  await Promise.all([loadProfiles(), loadHistory()]);
+}
+async function profileRevert(p) {
+  const ok = await confirmModal({ kind: T("gm.kind"), title: p.name, desc: T("gm.confirmRevert", { n: p.name }), risk: 0, okKey: "md.confirmRevert" }); if (!ok) return;
+  const r = await profileRun("revertProfile", { profile: p.id }, "revert", 60000);
+  if (r) profileAfter(p, r, "gm.toast.reverted");
+  await Promise.all([loadProfiles(), loadHistory()]);
+}
+async function profileBackupNow(p) {
+  try { const r = await rpc("backupProfile", { profile: p.id }, 15000); toast(T("gm.toast.backup", { n: r.tweaks })); if (profileBk[p.id]) { delete profileBk[p.id]; await toggleBackups(p); } }
+  catch (e) { toast(errText(e), true); }
+}
+async function profileRestore(p, f) {
+  const ok = await confirmModal({ kind: T("gm.kind"), title: p.name, desc: T("gm.confirmRestore", { n: p.name, d: backupDate(f) }), risk: profileRisk({ ...p, members: p.members.map(m => ({ ...m, applied: false })) }) >= 2 ? 2 : 1, okKey: "md.confirm" }); if (!ok) return;
+  const r = await profileRun("restoreProfile", { profile: p.id, name: f.name }, "apply", 60000);
+  if (r) profileAfter(p, r, "gm.toast.restored");
+  delete profileBk[p.id]; await Promise.all([loadProfiles(), loadHistory()]);
+}
+
+/* ---------------- saved backups: list / inspect / restore ---------------- */
+let backupData = null, backupBusy = false; const backupPlan = {}, backupRes = {};
+async function loadBackups() {
+  if (!$("#backupList")) return;
+  if (!native) { backupData = null; renderBackups(); return; }
+  try { backupData = await rpc("listBackups", {}, 12000); } catch (e) { backupData = { error: errText(e) }; }
+  renderBackups();
+}
+function renderBackups() {
+  const box = $("#backupList"); if (!box) return; box.replaceChildren();
+  const msg = k => box.appendChild(el("div", "empty", k));
+  if (!native) { msg(T("nt.nativeOnly")); return; }
+  if (!backupData) { msg(T("br.loading")); return; }
+  if (backupData.error) { msg(backupData.error); return; }
+  const list = backupData.backups || []; if (!list.length) { msg(T("br.empty")); return; }
+  list.forEach(f => box.appendChild(backupItem(f)));
+}
+function backupWhen(f) {
+  let ms = f.created ? f.created * 1000 : 0;
+  if (!ms) { const m = /-(\d+)\.json$/.exec(f.name || ""); if (m) ms = Number(m[1]) * 1000; }
+  return ms ? new Date(ms).toLocaleString(LANG.cur === "th" ? "th-TH" : "en-GB") : (f.name || "—");
+}
+function backupItem(f) {
+  const item = el("div", "br-item"), row = el("div", "br-row" + (f.valid ? "" : " bad"));
+  row.appendChild(el("span", "mono", backupWhen(f)));
+  row.appendChild(el("span", "", f.valid ? T("br.summary", { t: f.tweaks, x: f.transactions }) : T("br.invalid") + " · " + (has("err." + f.error) ? T("err." + f.error) : f.error || "")));
+  const mk = (cls, key, fn) => { const b = el("button", "btn" + (cls ? " " + cls : ""), T(key)); b.disabled = !f.valid || backupBusy; b.onclick = fn; row.appendChild(b); };
+  mk("ghost", backupPlan[f.name] ? "br.hide" : "br.inspect", () => backupInspect(f));
+  mk("", "br.restore", () => backupRestore(f));
+  item.appendChild(row);
+  const pl = backupPlan[f.name]; if (pl) item.appendChild(planPanel(pl));
+  const rs = backupRes[f.name]; if (rs) item.appendChild(resultPanel(rs));
+  return item;
+}
+function planPanel(pl) {
+  const plan = pl.plan || [], c = x => plan.filter(p => p.action === x).length, sub = el("div", "br-sub");
+  sub.appendChild(el("div", "sum", T("br.planSummary", { a: c("apply"), r: c("revert"), n: c("none"), s: c("skip_unknown") + c("skip_unrevertable") })));
+  plan.filter(p => p.action !== "none").forEach(p => { const r = el("div", "it"); r.appendChild(el("span", "", tweakName(p.id))); r.appendChild(el("span", "", T("br.act." + p.action))); sub.appendChild(r); });
+  return sub;
+}
+function resultPanel(rs) {
+  const sub = el("div", "br-sub"); sub.appendChild(el("div", "sum", T("gm.lastRun") + " · " + T("gm.toast.restored", { ok: rs.ok, failed: rs.failed }).replace(/ Safety backup saved\.| สำรองสถานะก่อนหน้าไว้แล้ว/, "")));
+  if (rs.safetyBackup) { const r = el("div", "it"); r.appendChild(el("span", "", T("br.safety"))); r.appendChild(el("span", "mono", String(rs.safetyBackup).split(/[\\/]/).pop())); sub.appendChild(r); }
+  (rs.results || []).filter(x => x.action === "apply" || x.action === "revert").forEach(x => {
+    const r = el("div", "it"); r.appendChild(el("span", "", tweakName(x.id)));
+    r.appendChild(el("span", "", x.result === "ok" ? T("br.res.ok") : (has("err." + x.result) ? T("err." + x.result) : x.result))); sub.appendChild(r); });
+  return sub;
+}
+async function backupInspect(f) {
+  if (backupPlan[f.name]) { delete backupPlan[f.name]; renderBackups(); return; }
+  try { backupPlan[f.name] = await rpc("inspectBackup", { name: f.name }, 12000); } catch (e) { toast(errText(e), true); }
+  renderBackups();
+}
+async function backupRestore(f) {
+  if (backupBusy) return;
+  let pl; try { pl = await rpc("inspectBackup", { name: f.name }, 12000); backupPlan[f.name] = pl; } catch (e) { toast(errText(e), true); renderBackups(); return; }
+  renderBackups();
+  const acts = (pl.plan || []).filter(x => x.action === "apply" || x.action === "revert");
+  if (!acts.length) { toast(T("br.nothing")); return; }
+  const changes = acts.map(x => ({ target: tweakName(x.id), current: T(x.action === "apply" ? "tw.notApplied" : "tw.applied"), next: T(x.action === "apply" ? "tw.applied" : "tw.notApplied") }));
+  const risk = Math.max(0, ...acts.filter(x => x.action === "apply").map(x => { const t = (tweakData.tweaks || []).find(y => y.id === x.id); return t ? t.risk : 1; }));
+  const ok = await confirmModal({ kind: T("br.kind"), title: T("br.restoreTitle"), desc: T("br.confirmRestore", { d: backupWhen(f), n: acts.length }), changes, note: T("br.safetyNote"), risk, okKey: "md.confirm" });
+  if (!ok) return;
+  backupBusy = true; renderBackups();
+  const motion = document.body.dataset.motion !== "off";
+  FX.show("arming"); SFX.play("arming"); await sleep(motion ? 520 : 50); FX.set("applying"); SFX.play("applying");
+  try {
+    const r = await rpc("restoreBackup", { name: f.name }, 90000); backupRes[f.name] = r;
+    FX.set(r.failed > 0 ? "failed" : "verified"); SFX.play(r.failed > 0 ? "failed" : "verified"); await sleep(motion ? 950 : 100); FX.hide();
+    toast(T("br.toast.restored", { ok: r.ok, failed: r.failed }), r.failed > 0);
+  } catch (e) { FX.set("failed"); SFX.play("failed"); await sleep(motion ? 1000 : 100); FX.hide(); toast(errText(e), true); }
+  backupBusy = false; delete backupPlan[f.name];
+  await Promise.all([loadTweaks(), loadHistory(), loadBackups(), loadProfiles()]);
+}
+
+/* ---------------- benchmark ---------------- */
+let benchCaps = null, benchRuns = null, benchBusy = false, benchOut = null; const benchSel = { a: null, b: null };
+const fdate = s => s ? new Date(s * 1000).toLocaleString(LANG.cur === "th" ? "th-TH" : "en-GB") : "—";
+const fnum = (v, d = 1) => (v == null || isNaN(v)) ? "—" : Number(v).toFixed(d);
+const fbytes = b => b < 1024 ? b + " B" : b < 1048576 ? Math.round(b / 1024) + " KB" : (b / 1048576).toFixed(1) + " MB";
+async function runLiveBench(kind) {
+  if (benchBusy) return; benchBusy = true; renderBench();
+  const box = $("#bnLiveResult"); if (box) box.textContent = kind === "cpu" ? "Running CPU workload…" : "Sampling network counters for 10 seconds… start a trusted transfer now.";
+  try {
+    const r = kind === "cpu" ? await rpc("benchCpuRun", { seconds: 3 }, 20000) : await rpc("benchNetworkObserve", { seconds: 10 }, 20000);
+    if (box) {
+      box.replaceChildren();
+      const rows = kind === "cpu" ? [
+        ["CPU workers", r.workers], ["Elapsed", fnum(r.elapsedSec, 2) + " s"],
+        ["Iterations", Number(r.iterations).toLocaleString()], ["Throughput", fnum(r.iterationsPerSec / 1000000, 2) + " M iterations/s"]
+      ] : [
+        ["Download observed", fnum(r.downloadMbps, 2) + " Mbps"], ["Upload observed", fnum(r.uploadMbps, 2) + " Mbps"],
+        ["Duration", fnum(r.durationSec, 2) + " s"], ["Method", "Physical interface byte counters"]
+      ];
+      rows.forEach(([k,v]) => { const row = el("div", "kv-row"); row.appendChild(el("span", "muted", k)); row.appendChild(el("strong", "", String(v))); box.appendChild(row); });
+      box.appendChild(el("p", "muted small", r.note || ""));
+    }
+  } catch (e) { if (box) box.textContent = errText(e); toast(errText(e), true); }
+  benchBusy = false; renderBench();
+}
+
+async function loadBench() {
+  if (!native) { benchCaps = benchRuns = null; renderBench(); return; }
+  const [c, r] = await Promise.allSettled([rpc("benchCaptures", {}, 10000), rpc("benchRuns", {}, 10000)]);
+  benchCaps = c.status === "fulfilled" ? c.value : { error: errText(c.reason) };
+  benchRuns = r.status === "fulfilled" ? r.value : { error: errText(r.reason) };
+  const ids = new Set(((benchRuns && benchRuns.runs) || []).map(x => x.tx));
+  ["a", "b"].forEach(k => { if (benchSel[k] && !ids.has(benchSel[k])) { benchSel[k] = null; benchOut = null; } });
+  renderBench();
+}
+const benchRunById = id => ((benchRuns && benchRuns.runs) || []).find(x => x.tx === id);
+const benchRunName = r => r ? (r.label || r.file || r.tx) : "—";
+function renderBench() {
+  const caps = $("#bnCaps"), runs = $("#bnRuns"); if (!caps || !runs) return;
+  const lab = $("#bnLabel"); if (lab) lab.placeholder = T("bn.labelPh");
+  const msg = (box, t) => box.appendChild(el("div", "empty", t));
+  caps.replaceChildren(); runs.replaceChildren();
+  if (!native) { msg(caps, T("nt.nativeOnly")); msg(runs, T("nt.nativeOnly")); }
+  else {
+    if (!benchCaps) msg(caps, T("br.loading")); else if (benchCaps.error) msg(caps, benchCaps.error);
+    else if (!(benchCaps.files || []).length) msg(caps, T("bn.noCaps"));
+    else benchCaps.files.slice().sort((x, y) => (y.modified || 0) - (x.modified || 0)).forEach(f => {
+      const r = el("div", "bn-cap"); r.appendChild(el("span", "mono", f.name)); r.appendChild(el("span", "", fbytes(f.bytes || 0))); r.appendChild(el("span", "", fdate(f.modified)));
+      const b = el("button", "btn", T("bn.analyze")); b.disabled = benchBusy; b.onclick = () => benchAnalyzeFile(f); r.appendChild(b); caps.appendChild(r); });
+    if (!benchRuns) msg(runs, T("br.loading")); else if (benchRuns.error) msg(runs, benchRuns.error);
+    else {
+      if (benchRuns.storeNote) runs.appendChild(el("div", "muted small", T("bn.noteStore", { n: benchRuns.storeNote })));
+      if (!(benchRuns.runs || []).length) msg(runs, T("bn.noRuns"));
+      (benchRuns.runs || []).forEach(r => runs.appendChild(benchRunRow(r)));
+    }
+  }
+  const both = !!(benchSel.a && benchSel.b), sel = $("#bnSel");
+  if (sel) sel.textContent = both ? T("bn.selBoth", { a: benchRunName(benchRunById(benchSel.a)), b: benchRunName(benchRunById(benchSel.b)) }) : ((benchSel.a || benchSel.b) ? T("bn.selOne") : T("bn.selHint"));
+  ["bnCompare", "bnReport", "bnExpCsv", "bnExpJson"].forEach(id => { const b = $("#" + id); if (b) b.disabled = benchBusy || !both; });
+  ["bnAllCsv", "bnAllJson", "bnRefresh", "bnCpuRun", "bnNetRun"].forEach(id => { const b = $("#" + id); if (b) b.disabled = benchBusy || !native; });
+  const out = $("#bnOut"); if (out) { out.replaceChildren(); if (benchOut) out.appendChild(benchResultPanel(benchOut)); }
+}
+function benchRunRow(r) {
+  const st = r.stats || {}, row = el("div", "bn-run" + (benchSel.a === r.tx ? " sel-a" : "") + (benchSel.b === r.tx ? " sel-b" : ""));
+  ["a", "b"].forEach(k => { const b = el("button", "btn ghost pick" + (benchSel[k] === r.tx ? " on" : ""), T(k === "a" ? "bn.pickA" : "bn.pickB")); b.disabled = benchBusy; b.onclick = () => benchPick(k, r.tx); row.appendChild(b); });
+  const nm = el("div"); nm.appendChild(el("strong", "", benchRunName(r))); nm.appendChild(el("small", "", r.file + " · " + fdate(r.time) + " · " + T("bn.tweaks", { n: (r.tweaks || []).length }))); nm.title = (r.tweaks || []).map(tweakName).join(", ");
+  row.appendChild(nm);
+  row.appendChild(el("span", "stats", `AVG ${fnum(st.avgFps)} · 1% ${fnum(st.low1Fps)} · 0.1% ${st.low01Valid ? fnum(st.low01Fps) : "—"} · P99 ${fnum(st.p99FrameMs, 2)} ms · ${T("bn.frames", { n: st.frames })}`));
+  return row;
+}
+function benchPick(k, id) {
+  const o = k === "a" ? "b" : "a";
+  benchSel[k] = benchSel[k] === id ? null : id; if (benchSel[o] === benchSel[k]) benchSel[o] = null;
+  benchOut = null; renderBench();
+}
+async function benchAnalyzeFile(f) {
+  if (benchBusy) return; benchBusy = true; renderBench();
+  const label = ($("#bnLabel").value || "").trim();
+  try { const r = await rpc("benchAnalyze", { file: f.name, label }, 90000); toast(T("bn.toast.analyzed", { fps: fnum(r.stats && r.stats.avgFps) })); }
+  catch (e) { toast(errText(e), true); }
+  benchBusy = false; await loadBench();
+}
+async function benchCompareRun(kind) {
+  if (benchBusy || !benchSel.a || !benchSel.b) return; benchBusy = true; renderBench();
+  try { benchOut = { kind, data: await rpc(kind === "report" ? "benchReport" : "benchCompare", { a: benchSel.a, b: benchSel.b }, 15000) }; }
+  catch (e) { benchOut = null; toast(errText(e), true); }
+  benchBusy = false; renderBench();
+}
+async function benchDoExport(format, ab) {
+  if (benchBusy) return; benchBusy = true; renderBench();
+  try { const r = await rpc("benchExport", { format, a: ab ? benchSel.a : "", b: ab ? benchSel.b : "" }, 20000); toast(T("bn.toast.exported", { name: r.name, n: r.rows })); }
+  catch (e) { toast(errText(e), true); }
+  benchBusy = false; renderBench();
+}
+function benchResultPanel(o) {
+  const d = o.data, box = el("div", "bn-out");
+  if (o.kind === "report") {
+    box.appendChild(el("div", "bn-verdict", T("bn.overall") + " · " + T("bn.ov." + d.overall)));
+    const two = el("div", "bn-runs2");
+    [["bn.runA", d.a], ["bn.runB", d.b]].forEach(([k, r]) => { const c = el("div"); c.appendChild(el("b", "", T(k))); c.appendChild(document.createTextNode((r.label || r.file) + " · " + fdate(r.time) + " · " + T("bn.frames", { n: r.frames }) + " · " + T("bn.duration", { s: fnum(r.durationSec) }))); two.appendChild(c); });
+    box.appendChild(two);
+  } else {
+    const two = el("div", "bn-runs2");
+    [["bn.runA", d.labelA], ["bn.runB", d.labelB]].forEach(([k, l]) => { const c = el("div"); c.appendChild(el("b", "", T(k))); c.appendChild(document.createTextNode(l || "—")); two.appendChild(c); }); box.appendChild(two);
+  }
+  const hd = el("div", "bn-m head"); [T("bn.metric"), "A", "B", T("bn.delta"), ""].forEach(x => hd.appendChild(el("span", "", x))); box.appendChild(hd);
+  (d.metrics || []).forEach(m => {
+    const dec = m.metric === "p99FrameMs" ? 2 : 1, r = el("div", "bn-m");
+    r.appendChild(el("span", "", has("bn.m." + m.metric) ? T("bn.m." + m.metric) : m.metric)); r.appendChild(el("span", "mono", fnum(m.a, dec))); r.appendChild(el("span", "mono", fnum(m.b, dec)));
+    r.appendChild(el("span", "mono", (m.deltaPct > 0 ? "+" : "") + fnum(m.deltaPct, 1) + " %"));
+    r.appendChild(el("span", "badge" + (m.verdict === "worse" ? " r1" : m.verdict === "better" ? " r2" : ""), (m.verdict === "better" ? "▲ " : m.verdict === "worse" ? "▼ " : "≈ ") + T("bn.v." + m.verdict))); box.appendChild(r); });
+  box.appendChild(el("div", "bn-cav", T("bn.noise", { p: d.noisePct })));
+  const tl = (k, arr) => { if (!arr || !arr.length) return; const p = el("div", "bn-list"); p.appendChild(el("b", "", T(k) + ": ")); p.appendChild(document.createTextNode(arr.map(tweakName).join(", "))); box.appendChild(p); };
+  tl("bn.addedB", d.tweaksAddedInB); tl("bn.removedB", d.tweaksRemovedInB);
+  if (!(d.tweaksAddedInB || []).length && !(d.tweaksRemovedInB || []).length) box.appendChild(el("div", "bn-list", T("bn.noTweakDiff")));
+  const cav = o.kind === "report" ? (d.caveats || []) : ((d.sameConditions ? ["SAME_TWEAKS_ANY_DIFFERENCE_IS_NOISE_OR_OTHER_FACTORS"] : []).concat(["SINGLE_RUN_EACH_REPEAT_3_TIMES"]));
+  if (cav.length) { box.appendChild(el("div", "tw-no", T("bn.caveats"))); cav.forEach(c => box.appendChild(el("div", "caveat", has("bn.cav." + c) ? T("bn.cav." + c) : c))); }
+  return box;
+}
+
 /* ---------------- navigation ---------------- */
 let currentPage = "overview";
 function go(page) {
@@ -400,7 +808,7 @@ function go(page) {
   $$(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.page === page));
   $$(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + page));
   $("#crumb").textContent = T("nav." + page).toUpperCase(); $("#scroll").scrollTop = 0; SFX.play("nav");
-  if (page === "performance" || page === "policy" || page === "registry") loadTweaks(); if (page === "backup") loadHistory(); if (page === "diagnostics") loadDiagnostics(); if (page === "network") { renderAdapters(); loadNetworkDiagnostics(); sampleNetworkMonitor(); } if (page === "overview") drawChart();
+  if (page === "performance" || page === "policy" || page === "registry") loadTweaks(); if (page === "policy") loadPolicyStatus(); if (page === "backup") { loadHistory(); loadBackups(); } if (page === "gaming") loadProfiles(); if (page === "benchmark") loadBench(); if (page === "diagnostics") loadDiagnostics(); if (page === "network") { renderAdapters(); loadNetworkDiagnostics(); loadNetworkMonitor(); loadNetworkConfig(); loadFivemQos(); } if (page === "overview") drawChart();
 }
 
 /* ---------------- settings UI ---------------- */
@@ -410,8 +818,8 @@ function applySettings() {
   document.body.dataset.motion = S.motion; VFX.setMotion(S.motion); VFX.setQuality(S.vfx);
   SFX.setMuted(S.muted); SFX.setVolume(S.vol); $("#sndBtn").classList.toggle("muted", S.muted); $("#volRange").value = Math.round(S.vol * 100);
   setSeg("ctlLang", S.lang); setSeg("ctlMotion", S.motion); setSeg("ctlVfx", S.vfx); setSeg("ctlSound", S.muted ? "off" : "on");
-  $("#crumb").textContent = T("nav." + currentPage).toUpperCase(); $("#engineSub").textContent = native ? "Native bridge" : "Browser preview";
-  renderTweaks(); loadHistory(); renderAdapters(); buildPingButtons(); if (currentPage === "network") loadNetworkDiagnostics(); if (lastTel) { renderSys(lastTel); applyAdmin(lastTel.elevated); } else applyAdmin(false); drawChart();
+  $("#crumb").textContent = T("nav." + currentPage).toUpperCase(); $("#engineSub").textContent = native ? "Native bridge" : "No engine";
+  renderTweaks(); renderProfiles(); renderBackups(); renderBench(); loadHistory(); renderAdapters(); buildPingButtons(); if (currentPage === "network") { loadNetworkDiagnostics(); loadNetworkMonitor(); loadNetworkConfig(); loadFivemQos(); } if (lastTel) { renderSys(lastTel); applyAdmin(lastTel.elevated); } else applyAdmin(false); drawChart();
 }
 function bindSettings() {
   $("#ctlLang").onclick = e => { const v = e.target.dataset && e.target.dataset.v; if (v) { S.lang = v; save(); applySettings(); } };
@@ -430,10 +838,26 @@ function bind() {
   $("#nav").onclick = e => { const b = e.target.closest(".nav-item"); if (b) go(b.dataset.page); };
   $("#adminBtn").onclick = async () => { if (lastTel && lastTel.elevated) return; try { await rpc("relaunchAdmin"); } catch (e) { toast(errText(e), true); } };
   $("#diagRefresh").onclick = () => loadDiagnostics();
-  $("#netRefresh").onclick = () => { loadNetworkDiagnostics(); sampleNetworkMonitor(); };
+  $("#brRefresh").onclick = () => loadBackups();
+  $("#bnRefresh").onclick = () => loadBench();
+  $("#bnOpenCaps").onclick = async () => { try { await rpc("openCaptures"); } catch (e) { toast(errText(e), true); } };
+  $("#bnOpenExp").onclick = async () => { try { await rpc("openExports"); } catch (e) { toast(errText(e), true); } };
+  $("#bnCpuRun").onclick = () => runLiveBench("cpu"); $("#bnNetRun").onclick = () => runLiveBench("network");
+  $("#bnCompare").onclick = () => benchCompareRun("compare"); $("#bnReport").onclick = () => benchCompareRun("report");
+  $("#bnExpCsv").onclick = () => benchDoExport("csv", true); $("#bnExpJson").onclick = () => benchDoExport("json", true);
+  $("#bnAllCsv").onclick = () => benchDoExport("csv", false); $("#bnAllJson").onclick = () => benchDoExport("json", false);
+  $("#netRefresh").onclick = () => loadNetworkDiagnostics(); $("#netMonitorRefresh").onclick = () => loadNetworkMonitor(); $("#poRefresh").onclick = () => { loadTweaks(); loadPolicyStatus(); };
   $("#dnsBenchmarkBtn").onclick = () => runDnsBenchmark();
+  $("#policyExportBtn").onclick = async () => {const st=$("#policyTransferStatus");st.textContent="Exporting policy state…";try{const r=await rpc("exportPolicyState",{},20000);$("#policyImportName").value=r.name||"";st.textContent=`Exported ${r.count} policy entries: ${r.name}`;}catch(e){st.textContent=errText(e);toast(errText(e),true);}};
+  $("#policyImportBtn").onclick = async () => {const name=$("#policyImportName").value.trim();if(!name){toast("Enter a policy export filename.",true);return;}if(!window.confirm("Import this BLACK//CORE policy state? A full safety backup will be created first."))return;const st=$("#policyTransferStatus");st.textContent="Importing policy state…";try{const r=await rpc("importPolicyState",{name},30000);st.textContent=`Imported ${r.ok} entries; failed ${r.failed}. Safety backup: ${r.safetyBackup||"—"}`;await Promise.all([loadTweaks(),loadPolicyStatus()]);}catch(e){st.textContent=errText(e);toast(errText(e),true);await Promise.all([loadTweaks(),loadPolicyStatus()]);}};
+  $("#netConfigRefresh").onclick = () => loadNetworkConfig();
+  $("#qosRefresh").onclick = () => loadFivemQos(false); $("#qosApply").onclick = () => applyFivemQos(); $("#qosRestore").onclick = () => restoreFivemQos();
+  $("#netDnsApply").onclick = () => applyNetworkConfig("dns"); $("#netMtuApply").onclick = () => applyNetworkConfig("mtu"); $("#netTcpApply").onclick = () => applyNetworkConfig("tcp");
+  $("#netDnsRestore").onclick = () => restoreNetworkConfig("dns"); $("#netMtuRestore").onclick = () => restoreNetworkConfig("mtu"); $("#netTcpRestore").onclick = () => restoreNetworkConfig("tcp");
+  $("#netPathMtu").onclick = () => runPathMtu();
+  $("#netBeforeBtn").onclick = () => runNetworkBeforeAfter(false); $("#netAfterBtn").onclick = () => runNetworkBeforeAfter(true);
   $("#openExportsBtn").onclick = async () => { try { await rpc("openExports"); } catch (e) { toast(errText(e), true); } };
-  $("#exportBtn").onclick = async () => { try { const r = await rpc("exportBackup", {}, 20000); toast(T("toast.exported", { n: r.count })); } catch (e) { toast(errText(e), true); } };
+  $("#exportBtn").onclick = async () => { try { const r = await rpc("exportBackup", {}, 20000); toast(T("toast.exported", { n: r.count })); loadBackups(); } catch (e) { toast(errText(e), true); } };
   $("#logsBtn").onclick = async () => { try { await rpc("openLogs"); toast(T("toast.logs")); } catch (e) { toast(errText(e), true); } };
   $("#revertAllBtn").onclick = async () => {
     const ok = await confirmModal({ kind: T("bk.revertAll"), title: T("bk.revertAll"), desc: T("bk.note"), risk: 0, okKey: "md.confirmRevert" }); if (!ok) return;
@@ -450,10 +874,14 @@ function bind() {
   $("#retryBtn").onclick = async () => { try { const r = await rpc("recover", {}, 20000); toast(r.unresolved ? T("toast.recoverFail", { n: r.unresolved }) : T("toast.recovered"), r.unresolved > 0); } catch (e) { toast(errText(e), true); } loadTweaks(); loadHistory(); };
   bindSettings();
 }
+async function loadAppVersion() {
+  if (!native) return;
+  try { const v = await rpc("getAppInfo", {}, 5000); const el = $("#appVersion"); if (el) el.textContent = "v" + v.version; const top = $("#appVersionTop"); if (top) top.textContent = "v" + v.version; } catch (_) {}
+}
 function init() {
   if (!native) $("#previewTag").hidden = false;
   bind(); VFX.init(); applySettings(); VFX.boot(() => { poll(); });
-  setInterval(poll, 1000); setInterval(sampleNetworkMonitor, 2500); poll(); loadTweaks();
+  setInterval(poll, 1000); poll(); loadTweaks(); loadAppVersion();
 }
 init();
 })();

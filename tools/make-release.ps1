@@ -1,12 +1,14 @@
 # Builds the portable zip + SHA256SUMS.txt that the Launcher expects on a GitHub Release.
 #   .\tools\make-release.ps1            -> .\release\BLACK_CORE_portable_win-x64.zip + .\release\SHA256SUMS.txt
-# Then create a GitHub Release (tag like v0.3.1) in your PUBLIC release repo and upload BOTH files.
+# Then create a GitHub Release (tag must be v<VERSION>) in your PUBLIC release repo and upload BOTH files.
 $ErrorActionPreference = "Stop"
+$ver = (Get-Content (Join-Path (Split-Path -Parent $PSScriptRoot) "VERSION") -Raw).Trim()
+if ($ver -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION must contain MAJOR.MINOR.PATCH" }
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
     & .\build.ps1
-    $rel = Join-Path $root "build\Release"
+    $rel = Join-Path $root "build-msvc\Release"
     foreach ($f in "BLACK_CORE.exe", "BLACK_CORE_Launcher.exe", "web") {
         if (-not (Test-Path (Join-Path $rel $f))) { throw "Missing build output: $f" }
     }

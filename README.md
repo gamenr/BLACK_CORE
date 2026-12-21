@@ -5,7 +5,7 @@
 
 # ภาษาไทย
 
-# BLACK//CORE v0.5.1
+# BLACK//CORE (version is defined in VERSION)
 
 ชุดเครื่องมือเพิ่มประสิทธิภาพ Windows 10/11 x64 พัฒนาด้วย C++20 และ WebView2 มาพร้อมส่วนติดต่อผู้ใช้โทนขาวดำอย่างเคร่งครัด พร้อมเอฟเฟกต์การเคลื่อนไหว (Motion), เอฟเฟกต์ภาพ (VFX) และเอฟเฟกต์เสียง (SFX)
 
@@ -17,7 +17,7 @@
 | ระบบปรับแต่งแบบ Transactional: แสดงตัวอย่าง → บันทึก Snapshot ล่วงหน้าก่อนเขียน → Apply → อ่านค่ากลับเพื่อตรวจสอบ → Revert; กู้คืนเมื่อโปรแกรมแครชในการเปิดครั้งถัดไป | รวมแล้ว |
 | การปรับแต่งที่คัดสรรแล้ว 9 รายการ (Game Mode, High Performance Plan, HAGS, Windowed-game Optimisations, Game DVR ระดับผู้ใช้และ Policy, Background Apps Policy, Delivery Optimization แบบ HTTP-only และ Advertising ID) | รวมแล้ว |
 | Policy Center (นโยบายที่คัดสรรพร้อมเส้นทางใน gpedit) | รวมแล้ว — **ไม่ใช่เบราว์เซอร์แค็ตตาล็อก ADMX ทั้งหมด** |
-| เครือข่าย: อะแดปเตอร์ + เครื่องมือตรวจสอบ ICMP Latency/Jitter/Packet Loss | รวมแล้ว — **ตั้งใจไม่รวม** การปรับแต่ง DNS/TCP/QoS (ต้องวัดผลแบบ A/B แยกตามเครือข่าย) |
+| เครือข่าย: อะแดปเตอร์ + เครื่องมือตรวจสอบ ICMP Latency/Jitter/Packet Loss + ตั้งค่า DNS/MTU/TCP Auto-Tuning แบบมีจุดคืนค่า + **FiveM QoS (DSCP)**: สแกนหา FiveM.exe และ FiveM_bNNNN_GTAProcess.exe จากไฟล์/โปรเซสแล้วสร้าง Policy ต่อไฟล์ รองรับทุกบิลด์เกม ไม่จำกัดแบนด์วิดท์ | รวมแล้ว — ผลลัพธ์ขึ้นกับเราเตอร์/ISP ต้องวัดผลเอง |
 | ประวัติ Backup & Restore, Revert All และโฟลเดอร์ Log | รวมแล้ว |
 | UI: ภาษาไทย/อังกฤษ, Motion แบบ Full/Reduced/Off, เอฟเฟกต์ WebGL2 Ambient Field พร้อมระบบควบคุมคุณภาพอัตโนมัติ, Procedural SFX และ Boot Sequence | รวมแล้ว |
 | Launcher Phase 2: ติดตั้งในคลิกเดียว, สำรองข้อมูล, ทดสอบเปิดโปรแกรม, Rollback อัตโนมัติ, Update History และ Skip Version | รวมแล้ว (0.5.0) |
@@ -52,7 +52,7 @@
 **การตั้งค่าครั้งแรก**
 
 1. สร้าง GitHub Repository แบบ **Public** สำหรับเผยแพร่ Release (Source Code สามารถเก็บไว้ในที่อื่นแบบ Private ได้) ห้ามใส่ GitHub Token ไว้ในตัวโปรแกรมเด็ดขาด
-2. แก้ไข `src/config.hpp`: กำหนด `BC_UPDATE_REPO "yourname/yourrepo"` (และกำหนด `BC_APP_VERSION` สำหรับแต่ละ Release) จากนั้น Build ใหม่
+2. แก้ไข `src/config.hpp`: กำหนด `BC_UPDATE_REPO "yourname/yourrepo"` ส่วนเวอร์ชันให้แก้ไฟล์ `VERSION` เพียงจุดเดียว จากนั้น Build ใหม่
 3. เผยแพร่ Release: รัน `.\tools\make-release.ps1` เพื่อสร้าง `release\BLACK_CORE_portable_win-x64.zip` และ `release\SHA256SUMS.txt` สร้าง GitHub Release โดยใช้ Tag ที่ **สูงกว่า** เวอร์ชันที่ติดตั้งอยู่ (เช่น `v0.4.1`) แล้วอัปโหลดไฟล์ **ทั้งสองไฟล์**
 4. เปิด Launcher → โปรแกรมควรแสดงอัปเดต ดาวน์โหลด และแสดง SHA-256 ที่ตรวจสอบแล้ว
 
@@ -91,7 +91,7 @@
 
 ### รายการทดสอบ Phase 2 (VM หรือ Test PC — ทำตามลำดับนี้)
 
-1. ติดตั้ง 0.5.0 ใน **โฟลเดอร์ทั่วไปที่เขียนไฟล์ได้** (ไม่ใช่ Program Files) เผยแพร่ Release `v0.5.1` (Tag ต้องตรงกับ `BC_APP_VERSION` หรือใช้ `release.yml`) เปิด Launcher → DOWNLOAD → INSTALL ผลที่คาดหวัง: ผ่านขั้นตอน 1–6, BLACK_CORE เปิดขึ้นมา, History แสดง *Installed* และมี `backups\0.5.0_*`
+1. ติดตั้ง 0.5.0 ใน **โฟลเดอร์ทั่วไปที่เขียนไฟล์ได้** (ไม่ใช่ Program Files) เผยแพร่ Release `v0.5.1` (Tag ต้องตรงกับ `VERSION` หรือใช้ `release.yml`) เปิด Launcher → DOWNLOAD → INSTALL ผลที่คาดหวัง: ผ่านขั้นตอน 1–6, BLACK_CORE เปิดขึ้นมา, History แสดง *Installed* และมี `backups\0.5.0_*`
 2. **ทดสอบ Rollback:** เผยแพร่ `v0.5.2` ที่มี `BLACK_CORE.exe` เสีย (เช่น เปลี่ยนชื่อไฟล์ข้อความให้เป็นชื่อนี้) แล้วติดตั้ง ผลที่คาดหวัง: แสดง *TEST_FAILED – previous version restored*, History เป็น *Rolled back* และแอปเวอร์ชันเก่ายังเปิดได้
 3. **ทดสอบ Crash:** เริ่มติดตั้ง แล้วใช้ Task Manager ปิด `BLACK_CORE_Launcher.exe` ระหว่างขั้นตอน *Replacing files* จากนั้นเปิด Launcher ใหม่ ผลที่คาดหวัง: แสดงแถบข้อความ "A previous update was interrupted…" และเวอร์ชันเก่ากลับมาใช้งานได้
 4. **ทดสอบการปฏิเสธไฟล์:** (a) Release ที่ไม่มี `SHA256SUMS.txt` → ต้องถูกปฏิเสธ; (b) ZIP ที่มีไฟล์ `evil.dll` เพิ่มมา → ต้องถูกปฏิเสธด้วย `BAD_PACKAGE` และไม่มีอะไรเปลี่ยนแปลง; (c) หากแอปหลักยังเปิดอยู่ ระบบจะขอให้ปิด หากยังเปิดค้างอยู่ต้องแสดง `APP_RUNNING`
@@ -109,7 +109,7 @@
 
 # English
 
-# BLACK//CORE v0.5.1
+# BLACK//CORE (version is defined in VERSION)
 
 Windows 10/11 x64 performance suite — C++20 + WebView2, strict black-and-white UI with motion/VFX/SFX.
 
@@ -121,7 +121,7 @@ Windows 10/11 x64 performance suite — C++20 + WebView2, strict black-and-white
 | Transactional tweak engine: preview → write-ahead snapshot → apply → read-back verify → revert; crash recovery at next launch | Included |
 | 9 curated tweaks (Game Mode, High Performance plan, HAGS, windowed-game optimisations, Game DVR user + policy, background apps policy, Delivery Optimization HTTP-only, advertising ID) | Included |
 | Policy Center (curated policies with gpedit paths) | Included — **not** the full ADMX catalog browser |
-| Network: adapters + ICMP latency/jitter/loss probe | Included — DNS/TCP/QoS tuning intentionally **not** included (must be A/B measured per network) |
+| Network: adapters + ICMP latency/jitter/loss probe + guarded DNS/MTU/TCP auto-tuning with restore points + **FiveM QoS (DSCP)**: discovers FiveM.exe and every FiveM_bNNNN_GTAProcess.exe from files/processes, one policy per exe, never throttles | Included — real-world benefit depends on your router/ISP honouring DSCP; measure it yourself |
 | Backup & Restore history, Revert All, log folder | Included |
 | UI: Thai/English, motion Full/Reduced/Off, WebGL2 ambient field with auto quality governor, procedural SFX, boot sequence | Included |
 | Launcher Phase 2: one-click install, backup, test launch, automatic rollback, Update History, Skip Version | Included (0.5.0) |
@@ -152,7 +152,7 @@ Runtime requirement: Microsoft Edge WebView2 Runtime (preinstalled on current Wi
 
 **One-time setup**
 1. Create a **public** GitHub repo for releases (the source can stay private elsewhere). Never put a GitHub token inside the program.
-2. Edit `src/config.hpp`: set `BC_UPDATE_REPO "yourname/yourrepo"` (and `BC_APP_VERSION` for each release) and rebuild.
+2. Edit `src/config.hpp`: set `BC_UPDATE_REPO "yourname/yourrepo"`; set the release version only in the root `VERSION` file and rebuild.
 3. Publish a release: `.\tools\make-release.ps1` creates `release\BLACK_CORE_portable_win-x64.zip` + `release\SHA256SUMS.txt`. Create a GitHub Release with a tag **higher** than the installed version (e.g. `v0.4.1`) and upload **both** files.
 4. Open the launcher → it should show the update, download it, and show the verified SHA-256.
 
@@ -182,7 +182,7 @@ Verified in the authoring environment: JSON unit tests run; all C++ translation 
 **Not** verified (new in 0.4.0): the 0.5.0 installer (`launcher/installer.cpp`) was only type-checked with MinGW, **not run** — use the Phase 2 checklist (use `--selftest` and a real test release). **Not** verified: an actual MSVC build of 0.4.0, running on real Windows, real registry/power-plan writes, GPU counters on real hardware, WebView2 integration. Please run the checklist below on a test PC or VM before trusting it.
 
 ### Phase 2 test checklist (VM or test PC, in this order)
-1. Install 0.5.0 in a **normal writable folder** (not Program Files). Publish release `v0.5.1` (tag must equal `BC_APP_VERSION`, or use `release.yml`). Open the launcher → DOWNLOAD → INSTALL. Expect: stages 1–6, BLACK_CORE starts, history shows *Installed*, `backups\0.5.0_*` exists.
+1. Install 0.5.0 in a **normal writable folder** (not Program Files). Publish release `v0.5.1` (tag must equal `VERSION`, or use `release.yml`). Open the launcher → DOWNLOAD → INSTALL. Expect: stages 1–6, BLACK_CORE starts, history shows *Installed*, `backups\0.5.0_*` exists.
 2. **Rollback test:** publish a `v0.5.2` whose BLACK_CORE.exe is a broken file (e.g. a renamed text file). Install → expect *TEST_FAILED – previous version restored*, history *Rolled back*, old app still launches.
 3. **Crash test:** start an install and kill `BLACK_CORE_Launcher.exe` in Task Manager during the *Replacing files* stage → reopen the launcher → expect the banner "A previous update was interrupted…" and a working old version.
 4. **Refusal tests:** (a) release without `SHA256SUMS.txt` → refused; (b) zip containing an extra `evil.dll` → `BAD_PACKAGE`, nothing changed; (c) main app open → it is asked to close; if it stays open → `APP_RUNNING`.

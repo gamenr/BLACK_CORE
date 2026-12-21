@@ -13,8 +13,12 @@ jobs:
       - name: Package portable zip + checksums
         shell: pwsh
         run: |
+          $out = "build-msvc/Release"
+          foreach ($item in @("BLACK_CORE.exe", "BLACK_CORE_Launcher.exe", "web")) {
+            if (-not (Test-Path (Join-Path $out $item))) { throw "Missing build output: $(Join-Path $out $item)" }
+          }
           New-Item -ItemType Directory -Force release | Out-Null
-          Compress-Archive -Path build/Release/BLACK_CORE.exe, build/Release/BLACK_CORE_Launcher.exe, build/Release/web -DestinationPath release/BLACK_CORE_portable_win-x64.zip
+          Compress-Archive -Path (Join-Path $out "BLACK_CORE.exe"), (Join-Path $out "BLACK_CORE_Launcher.exe"), (Join-Path $out "web") -DestinationPath release/BLACK_CORE_portable_win-x64.zip
           $h = (Get-FileHash release/BLACK_CORE_portable_win-x64.zip -Algorithm SHA256).Hash.ToLower()
           [System.IO.File]::WriteAllText("release/SHA256SUMS.txt", "$h  BLACK_CORE_portable_win-x64.zip`n", (New-Object System.Text.UTF8Encoding($false)))
       - uses: actions/upload-artifact@v4

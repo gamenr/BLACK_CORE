@@ -7,20 +7,21 @@
 #include "catalogmeta.hpp"
 #include "profilestate.hpp"
 #include <cstdio>
+#include <set>
 using namespace bc;
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); ++fails; } } while (0)
-static bool near(double a, double b, double t = 0.01) { return std::fabs(a - b) <= t; }
+static bool approx_equal(double a, double b, double t = 0.01) { return std::fabs(a - b) <= t; }
 
 int main() {
     // ---- benchmark: 2000 frames @10ms + 20 frames @50ms
     std::vector<double> ms(2000, 10.0); for (int i = 0; i < 20; ++i) ms.push_back(50.0);
     FrameStats s; std::string err;
     CHECK(ComputeFrameStats(ms, s, err));
-    CHECK(s.frames == 2020); CHECK(near(s.medianFrameMs, 10.0));
-    CHECK(near(s.avgFrameMs, (2000 * 10.0 + 20 * 50.0) / 2020.0, 1e-6));
-    CHECK(near(s.low1Fps, 1000.0 / ((20 * 50.0 + 1 * 10.0) / 21.0), 1e-3));   // worst 21 frames (1% of 2020, rounded up)
-    CHECK(s.low01Valid); CHECK(s.stutters == 20); CHECK(near(s.minFps, 20.0)); CHECK(near(s.maxFps, 100.0));
+    CHECK(s.frames == 2020); CHECK(approx_equal(s.medianFrameMs, 10.0));
+    CHECK(approx_equal(s.avgFrameMs, (2000 * 10.0 + 20 * 50.0) / 2020.0, 1e-6));
+    CHECK(approx_equal(s.low1Fps, 1000.0 / ((20 * 50.0 + 1 * 10.0) / 21.0), 1e-3));   // worst 21 frames (1% of 2020, rounded up)
+    CHECK(s.low01Valid); CHECK(s.stutters == 20); CHECK(approx_equal(s.minFps, 20.0)); CHECK(approx_equal(s.maxFps, 100.0));
     std::vector<double> few(99, 10.0); CHECK(!ComputeFrameStats(few, s, err) && err == "TOO_FEW_FRAMES");
     std::vector<double> sm(500, 8.0); FrameStats s2; CHECK(ComputeFrameStats(sm, s2, err)); CHECK(!s2.low01Valid);     // <1000 frames: no 0.1% low
     // garbage frames are dropped
@@ -28,7 +29,7 @@ int main() {
 
     // ---- parsing
     std::vector<double> out;
-    CHECK(ParseFrameTimes("Application,ProcessID,MsBetweenPresents,Dropped\nA.exe,1,16.7,0\nA.exe,1,16.6,0\n", out, err) && out.size() == 2 && near(out[0], 16.7));
+    CHECK(ParseFrameTimes("Application,ProcessID,MsBetweenPresents,Dropped\nA.exe,1,16.7,0\nA.exe,1,16.6,0\n", out, err) && out.size() == 2 && approx_equal(out[0], 16.7));
     CHECK(ParseFrameTimes("\xEF\xBB\xBF" "FrameTime;x\n8.3;a\n8.4;b\n", out, err) && out.size() == 2);      // BOM + ';' separator
     CHECK(ParseFrameTimes("10\n11\n12\n", out, err) && out.size() == 3);
     CHECK(!ParseFrameTimes("a,b,c\n1,2,3\n", out, err) && err == "NO_FRAMETIME_COLUMN");
@@ -43,13 +44,19 @@ int main() {
     // ---- DNS
     auto q = BuildDnsQuery(0x1234, "example.com"); CHECK(q.size() == 12 + 13 + 4); CHECK(q[0] == 0x12 && q[1] == 0x34);
     CHECK(BuildDnsQuery(1, "bad host").empty()); CHECK(BuildDnsQuery(1, "a..b").empty()); CHECK(!ValidHostname(std::string(64, 'a') + ".com"));
-    uint8_t rep[12] = { 0x12, 0x34, 0x81, 0x80, 0, 1, 0, 2, 0, 0, 0, 0 };
-    DnsReply r = ParseDnsReply(rep, 12, 0x1234); CHECK(r.valid && DnsSuccess(r));
-    CHECK(!ParseDnsReply(rep, 12, 0x9999).valid);          // wrong id
-    rep[2] = 0x01; CHECK(!ParseDnsReply(rep, 12, 0x1234).valid);   // not a response
-    CHECK(!ParseDnsReply(rep, 5, 0x1234).valid);
-    Json sum = SummarizeLatencies({ 10, 30, 20 }, 4); CHECK(near(sum.getNumber("lossPct"), 25.0)); CHECK(near(sum.getNumber("medianMs"), 20.0));
-    CHECK(near(SummarizeLatencies({}, 5).getNumber("lossPct"), 100.0));
+    // A header-only packet is not a valid response: parser requires the echoed question.
+    auto rep = BuildDnsQuery(0x1234, "example.com");
+    CHECK(!rep.empty());
+    rep[2] = 0x81; rep[3] = 0x80; // QR=1, standard response, NOERROR
+    rep[6] = 0; rep[7] = 0;      // zero answers: structurally valid, not a successful lookup
+    DnsReply r = ParseDnsReply(rep.data(), rep.size(), 0x1234, "example.com");
+    CHECK(r.valid && !DnsSuccess(r));
+    CHECK(!ParseDnsReply(rep.data(), rep.size(), 0x9999, "example.com").valid); // wrong id
+    auto badFlags = rep; badFlags[2] = 0x01;
+    CHECK(!ParseDnsReply(badFlags.data(), badFlags.size(), 0x1234, "example.com").valid); // not a response
+    CHECK(!ParseDnsReply(rep.data(), 5, 0x1234, "example.com").valid);
+    Json sum = SummarizeLatencies({ 10, 30, 20 }, 4); CHECK(approx_equal(sum.getNumber("lossPct"), 25.0)); CHECK(approx_equal(sum.getNumber("medianMs"), 20.0));
+    CHECK(approx_equal(SummarizeLatencies({}, 5).getNumber("lossPct"), 100.0));
 
     // ---- backup validation (same document shape Tweaks_ExportBackup writes)
     Json txs = Json::array(); { Json t = Json::object(); t.set("id", "tx1"); t.set("tweak", "hags"); t.set("status", "applied"); txs.push(t); }

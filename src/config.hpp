@@ -1,7 +1,7 @@
 // Build-time configuration. Nothing here is ever supplied by JavaScript.
 #pragma once
 #ifndef BC_APP_VERSION
-#define BC_APP_VERSION "0.5.2"
+#error "BC_APP_VERSION must be supplied by CMake from the VERSION file"
 #endif
 // GitHub repository that publishes releases, as "owner/repo". Must be a PUBLIC repo (or release-only mirror):
 // never ship a GitHub token inside the program. "OWNER/REPO" = not configured yet.

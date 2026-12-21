@@ -4,7 +4,7 @@
 ;  Build:  .\tools\make-setup.ps1      (or open this file in the Inno Setup Compiler and press Ctrl+F9)
 ; =====================================================================================================
 #ifndef AppVersion
-  #define AppVersion "0.5.3"
+  #error AppVersion must be supplied from VERSION by tools/make-setup.ps1
 #endif
 #ifndef SrcDir
   #define SrcDir "..\build\Release"

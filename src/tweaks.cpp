@@ -12,6 +12,11 @@
 #include <mutex>
 #include <algorithm>
 #include <memory>
+#include <limits>
+#include <regex>
+#include <fstream>
+#include <iterator>
+#include <cstring>
 
 namespace bc {
 namespace {
@@ -37,15 +42,17 @@ const GUID kHighPerf = { 0x8c5e7fda, 0xe8bf, 0x4a96, { 0x9a, 0x85, 0xa6, 0xe2, 0
 
 const std::vector<Tweak>& Catalog() {
     static const std::vector<Tweak> c = {
-        // Input preferences: documented per-user Control Panel values only. These alter
-        // pointer acceleration / key repeat behaviour; they do NOT claim to reduce hardware latency.
-        { "mouse_accel_off", "input", "setting", 0, false, false, {
-            { HKEY_CURRENT_USER, L"Control Panel\Mouse", L"MouseSpeed", REG_SZ, 0, L"0", false },
-            { HKEY_CURRENT_USER, L"Control Panel\Mouse", L"MouseThreshold1", REG_SZ, 0, L"0", false },
-            { HKEY_CURRENT_USER, L"Control Panel\Mouse", L"MouseThreshold2", REG_SZ, 0, L"0", false } } },
-        { "kbd_repeat_fast", "input", "setting", 0, false, false, {
-            { HKEY_CURRENT_USER, L"Control Panel\Keyboard", L"KeyboardDelay", REG_SZ, 0, L"0", false },
-            { HKEY_CURRENT_USER, L"Control Panel\Keyboard", L"KeyboardSpeed", REG_SZ, 0, L"31", false } } },
+        // Registry / Input: current-user Control Panel preferences only. These change
+        // pointer acceleration and key-repeat behaviour, not USB polling or hardware latency.
+        { "mouse_accel_off", "registry", "setting", 0, false, false, {
+            { HKEY_CURRENT_USER, L"Control Panel\\Mouse", L"MouseSpeed", REG_SZ, 0, L"0", false },
+            { HKEY_CURRENT_USER, L"Control Panel\\Mouse", L"MouseThreshold1", REG_SZ, 0, L"0", false },
+            { HKEY_CURRENT_USER, L"Control Panel\\Mouse", L"MouseThreshold2", REG_SZ, 0, L"0", false } } },
+        { "kbd_repeat_fast", "registry", "setting", 1, false, false, {
+            { HKEY_CURRENT_USER, L"Control Panel\\Keyboard", L"KeyboardDelay", REG_SZ, 0, L"0", false },
+            { HKEY_CURRENT_USER, L"Control Panel\\Keyboard", L"KeyboardSpeed", REG_SZ, 0, L"31", false } } },
+        { "mouse_trails_off", "registry", "setting", 0, false, false, {
+            { HKEY_CURRENT_USER, L"Control Panel\\Mouse", L"MouseTrails", REG_SZ, 0, L"0", false } } },
         { "game_mode", "performance", "setting", 0, false, false, {
             { HKEY_CURRENT_USER, L"Software\\Microsoft\\GameBar", L"AutoGameModeEnabled", REG_DWORD, 1, nullptr, false },
             { HKEY_CURRENT_USER, L"Software\\Microsoft\\GameBar", L"AllowAutoGameMode", REG_DWORD, 1, nullptr, false } } },
@@ -54,7 +61,7 @@ const std::vector<Tweak>& Catalog() {
             { HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers", L"HwSchMode", REG_DWORD, 2, nullptr, false } } },
         { "windowed_opt", "graphics", "setting", 0, false, false, {
             { HKEY_CURRENT_USER, L"Software\\Microsoft\\DirectX\\UserGpuPreferences", L"DirectXUserGlobalSettings", REG_SZ, 0, kDxToken, true } } },
-        { "gamedvr_user", "graphics", "setting", 0, false, false, {
+        { "gamedvr_user", "registry", "setting", 0, false, false, {
             { HKEY_CURRENT_USER, L"System\\GameConfigStore", L"GameDVR_Enabled", REG_DWORD, 0, nullptr, false },
             { HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR", L"AppCaptureEnabled", REG_DWORD, 0, nullptr, false } } },
         { "gamedvr_policy", "policy", "policy", 0, false, false, {
@@ -141,7 +148,7 @@ Val ReadVal(const Op& op) {
 bool WriteVal(const Op& op, DWORD type, DWORD dword, const std::wstring& sz) {
     HKEY h = nullptr;
     LONG open = RegCreateKeyExW(op.root, op.path, 0, nullptr, 0,
-        KEY_SET_VALUE | KEY_WOW64_64KEY, nullptr, &h, nullptr);
+        KEY_SET_VALUE | KEY_QUERY_VALUE | KEY_WOW64_64KEY, nullptr, &h, nullptr);
     if (open != ERROR_SUCCESS) return false;
     LONG r;
     if (type == REG_DWORD) {
@@ -154,6 +161,7 @@ bool WriteVal(const Op& op, DWORD type, DWORD dword, const std::wstring& sz) {
     } else {
         RegCloseKey(h); return false;
     }
+    if (r == ERROR_SUCCESS) r = RegFlushKey(h);  // force the changed key to stable storage before transaction commit
     RegCloseKey(h);
     if (r != ERROR_SUCCESS) return false;
 
@@ -165,10 +173,12 @@ bool WriteVal(const Op& op, DWORD type, DWORD dword, const std::wstring& sz) {
 
 bool DeleteVal(const Op& op) {
     HKEY h = nullptr;
-    LONG o = RegOpenKeyExW(op.root, op.path, 0, KEY_SET_VALUE | KEY_WOW64_64KEY, &h);
+    LONG o = RegOpenKeyExW(op.root, op.path, 0, KEY_SET_VALUE | KEY_QUERY_VALUE | KEY_WOW64_64KEY, &h);
     if (o == ERROR_FILE_NOT_FOUND) return true;
     if (o != ERROR_SUCCESS) return false;
-    LONG r = RegDeleteValueW(h, op.name); RegCloseKey(h);
+    LONG r = RegDeleteValueW(h, op.name);
+    if (r == ERROR_SUCCESS) r = RegFlushKey(h);
+    RegCloseKey(h);
     if (r != ERROR_SUCCESS && r != ERROR_FILE_NOT_FOUND) return false;
     // Confirm deletion; access errors must not be mistaken for successful removal.
     Val check = ReadVal(op);
@@ -200,50 +210,75 @@ std::string OpLabel(const Op& op) {
 }
 
 // ---------- service primitives (start type only) ----------
-struct SvcVal { bool present = false; DWORD start = 0; bool delayed = false; };
+struct SvcVal { bool readOk = false; LONG error = ERROR_SUCCESS; bool present = false; DWORD start = 0; bool delayed = false; };
 
 const char* SvcStartName(DWORD s) {
     switch (s) { case SERVICE_BOOT_START: return "boot"; case SERVICE_SYSTEM_START: return "system"; case SERVICE_AUTO_START: return "automatic";
                  case SERVICE_DEMAND_START: return "manual"; case SERVICE_DISABLED: return "disabled"; default: return "unknown"; }
 }
 SvcVal ReadSvc(const SvcOp& op) {
-    SvcVal v; SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT); if (!scm) return v;
-    if (SC_HANDLE h = OpenServiceW(scm, op.name, SERVICE_QUERY_CONFIG)) {
-        DWORD need = 0; QueryServiceConfigW(h, nullptr, 0, &need);
-        if (need) {
-            std::vector<BYTE> b(need);
-            if (QueryServiceConfigW(h, reinterpret_cast<LPQUERY_SERVICE_CONFIGW>(b.data()), need, &need)) {
-                v.present = true; v.start = reinterpret_cast<LPQUERY_SERVICE_CONFIGW>(b.data())->dwStartType;
-                SERVICE_DELAYED_AUTO_START_INFO da{}; DWORD n2 = 0;
-                if (QueryServiceConfig2W(h, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, reinterpret_cast<LPBYTE>(&da), sizeof da, &n2)) v.delayed = da.fDelayedAutostart != 0;
-            }
-        }
-        CloseServiceHandle(h);
+    SvcVal v; SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+    if (!scm) { v.error = GetLastError(); return v; }
+    SC_HANDLE h = OpenServiceW(scm, op.name, SERVICE_QUERY_CONFIG);
+    if (!h) {
+        const DWORD e = GetLastError();
+        v.error = static_cast<LONG>(e);
+        v.readOk = (e == ERROR_SERVICE_DOES_NOT_EXIST);
+        CloseServiceHandle(scm); return v;
     }
-    CloseServiceHandle(scm); return v;
+    DWORD need = 0;
+    if (!QueryServiceConfigW(h, nullptr, 0, &need) && GetLastError() != ERROR_INSUFFICIENT_BUFFER) {
+        v.error = static_cast<LONG>(GetLastError());
+        CloseServiceHandle(h); CloseServiceHandle(scm); return v;
+    }
+    if (!need || need > 65536) {
+        v.error = ERROR_INVALID_DATA;
+        CloseServiceHandle(h); CloseServiceHandle(scm); return v;
+    }
+    std::vector<BYTE> b(need);
+    if (!QueryServiceConfigW(h, reinterpret_cast<LPQUERY_SERVICE_CONFIGW>(b.data()), need, &need)) {
+        v.error = static_cast<LONG>(GetLastError());
+        CloseServiceHandle(h); CloseServiceHandle(scm); return v;
+    }
+    v.present = true; v.start = reinterpret_cast<LPQUERY_SERVICE_CONFIGW>(b.data())->dwStartType;
+    SERVICE_DELAYED_AUTO_START_INFO da{}; DWORD n2 = 0;
+    if (!QueryServiceConfig2W(h, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, reinterpret_cast<LPBYTE>(&da), sizeof da, &n2)) {
+        v.error = static_cast<LONG>(GetLastError());
+        CloseServiceHandle(h); CloseServiceHandle(scm); return v;
+    }
+    v.delayed = da.fDelayedAutostart != 0;
+    v.readOk = true;
+    CloseServiceHandle(h); CloseServiceHandle(scm); return v;
 }
 bool WriteSvc(const SvcOp& op, DWORD start, bool delayed) {
     SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT); if (!scm) return false;
     bool ok = false;
     if (SC_HANDLE h = OpenServiceW(scm, op.name, SERVICE_CHANGE_CONFIG)) {
         ok = ChangeServiceConfigW(h, SERVICE_NO_CHANGE, start, SERVICE_NO_CHANGE, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr) != 0;
-        if (ok && start == SERVICE_AUTO_START) {      // the delayed flag is only valid for automatic services
+        if (ok && start == SERVICE_AUTO_START) {
             SERVICE_DELAYED_AUTO_START_INFO da{ delayed ? TRUE : FALSE };
             ok = ChangeServiceConfig2W(h, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, &da) != 0;
         }
         CloseServiceHandle(h);
     }
-    CloseServiceHandle(scm); return ok;
+    CloseServiceHandle(scm);
+    if (!ok) return false;
+    const SvcVal check = ReadSvc(op);
+    return check.readOk && check.present && check.start == start && (start != SERVICE_AUTO_START || check.delayed == delayed);
 }
-// Number of RUNNING services that depend on this one (disabling it could break them).
 size_t SvcActiveDependents(const SvcOp& op) {
-    size_t n = 0; SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT); if (!scm) return 0;
-    if (SC_HANDLE h = OpenServiceW(scm, op.name, SERVICE_ENUMERATE_DEPENDENTS)) {
-        DWORD bytes = 0, cnt = 0;
-        if (!EnumDependentServicesW(h, SERVICE_ACTIVE, nullptr, 0, &bytes, &cnt) && GetLastError() == ERROR_MORE_DATA) n = cnt ? cnt : 1;
-        CloseServiceHandle(h);
-    }
-    CloseServiceHandle(scm); return n;
+    // SIZE_MAX means the dependency list could not be inspected; callers must fail closed.
+    SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+    if (!scm) return (std::numeric_limits<size_t>::max)();
+    SC_HANDLE h = OpenServiceW(scm, op.name, SERVICE_ENUMERATE_DEPENDENTS);
+    if (!h) { CloseServiceHandle(scm); return (std::numeric_limits<size_t>::max)(); }
+    DWORD bytes = 0, count = 0;
+    const BOOL first = EnumDependentServicesW(h, SERVICE_ACTIVE, nullptr, 0, &bytes, &count);
+    const DWORD e = first ? ERROR_SUCCESS : GetLastError();
+    CloseServiceHandle(h); CloseServiceHandle(scm);
+    if (first) return count;
+    if (e == ERROR_MORE_DATA) return count ? static_cast<size_t>(count) : 1;
+    return (std::numeric_limits<size_t>::max)();
 }
 
 // ---------- power plan primitives ----------
@@ -271,7 +306,10 @@ std::string SchemeName(const GUID& g) {
 
 // ---------- transaction store ----------
 std::mutex g_mx;
-std::unique_ptr<TxStore> g_store;   // durable store: checksum + .bak + never overwrites a damaged file
+// Serialize complete mutation/recovery workflows, including multi-tweak backup restores.
+std::recursive_mutex g_operationMx;
+std::unique_ptr<TxStore> g_store;
+bool g_histWritable = true;   // durable store: checksum + .bak + never overwrites a damaged file
 std::string g_histNote;             // non-empty when history had to be recovered / was unreadable (shown in the UI list)
 unsigned g_counter = 0;
 
@@ -283,12 +321,15 @@ void LoadHist() {
         case TxStore::LoadResult::RecoveredFromBackup:
             g_histNote = "HISTORY_RECOVERED_FROM_BACKUP"; Log("history_recovered_from_backup", g_store->lastError); break;
         case TxStore::LoadResult::Corrupt:
-            // Pending transactions (if any) could not be read: say so loudly instead of silently starting empty.
+            // Fail closed: never apply/revert Registry changes without a trustworthy write-ahead journal.
+            g_histWritable = false;
             g_histNote = "HISTORY_CORRUPT"; Log("history_corrupt", g_store->lastError); break;
         default: break;
     }
+    g_histWritable = g_histWritable && g_store->writable();
 }
-bool SaveHist() { return g_store->save(); }
+bool HistoryWritable() { return g_store && g_histWritable && g_store->writable(); }
+bool SaveHist() { return HistoryWritable() && g_store->save(); }
 bool SetStatus(const std::string& txid, const char* status) {
     return g_store && g_store->setField(txid, "status", Json(status));
 }
@@ -297,39 +338,105 @@ const Json* FindLatest(const std::string& tweak, const char* status) {
     return i < 0 ? nullptr : &g_store->at(static_cast<size_t>(i));
 }
 
-bool Restore(const Tweak& t, const Json& tx) {
-    bool ok = true;
-    const Json* ops = tx.find("ops");
-    // Snapshot must cover every op of the catalog entry; otherwise part of the change cannot be undone.
-    if (!t.ops.empty() && !(ops && ops->isArray() && ops->size() == t.ops.size())) ok = false;
-    if (ops && ops->isArray()) {
-        for (size_t i = 0; i < ops->size() && i < t.ops.size(); ++i) {
-            const Json& s = ops->at(i); const Op& op = t.ops[i];
-            if (s.getBool("existed")) {
-                bool w = op.type == REG_DWORD
-                    ? WriteVal(op, REG_DWORD, static_cast<DWORD>(s.getNumber("dword")), L"")
-                    : WriteVal(op, REG_SZ, 0, Widen(s.getString("sz")));
-                if (!w) ok = false;
-            } else if (!DeleteVal(op)) ok = false;
-        }
-    }
-    const Json* svs = tx.find("svcs");
-    if (!t.svcs.empty() && !(svs && svs->isArray() && svs->size() == t.svcs.size())) ok = false;
-    if (svs && svs->isArray()) {
-        for (size_t i = 0; i < svs->size() && i < t.svcs.size(); ++i) {
-            const Json& s = svs->at(i);
-            if (!s.getBool("existed")) continue;     // service did not exist at snapshot time: nothing to put back
-            if (!WriteSvc(t.svcs[i], static_cast<DWORD>(s.getNumber("start")), s.getBool("delayed"))) ok = false;
-        }
-    }
-    if (t.power) {
-        GUID prev{};
-        const Json* p = tx.find("powerPrev");
-        if (p && p->isString() && ParseGuid(p->asString(), prev)) { if (PowerSetActiveScheme(nullptr, &prev) != ERROR_SUCCESS) ok = false; }
-    }
-    return ok;
+// HKCU\Control Panel values are only read by Windows at sign-in. After the registry was written (or restored), push the
+// values that are NOW in the registry into the running session so the change is effective without signing out.
+// SPIF_SENDCHANGE only: the registry already holds the value, so nothing is written twice. A missing value (restored
+// to "did not exist") falls back to the Windows default.
+int ControlPanelInt(const wchar_t* sub, const wchar_t* name, int fallback) {
+    wchar_t buf[32]{}; DWORD sz = sizeof buf - sizeof(wchar_t);
+    const std::wstring path = std::wstring(L"Control Panel\\") + sub;
+    if (RegGetValueW(HKEY_CURRENT_USER, path.c_str(), name, RRF_RT_REG_SZ, nullptr, buf, &sz) != ERROR_SUCCESS) return fallback;
+    wchar_t* end = nullptr; const long v = wcstol(buf, &end, 10);
+    return end == buf ? fallback : static_cast<int>(v);
+}
+void RefreshLiveSession(const char* id) {
+    const std::string s = id; bool ok = true;
+    if (s == "mouse_accel_off") {
+        int m[3] = { ControlPanelInt(L"Mouse", L"MouseThreshold1", 6), ControlPanelInt(L"Mouse", L"MouseThreshold2", 10), ControlPanelInt(L"Mouse", L"MouseSpeed", 1) };
+        ok = SystemParametersInfoW(SPI_SETMOUSE, 0, m, SPIF_SENDCHANGE) != FALSE;
+    } else if (s == "kbd_repeat_fast") {
+        const int d = std::clamp(ControlPanelInt(L"Keyboard", L"KeyboardDelay", 1), 0, 3), r = std::clamp(ControlPanelInt(L"Keyboard", L"KeyboardSpeed", 31), 0, 31);
+        ok = SystemParametersInfoW(SPI_SETKEYBOARDDELAY, static_cast<UINT>(d), nullptr, SPIF_SENDCHANGE) != FALSE
+          && SystemParametersInfoW(SPI_SETKEYBOARDSPEED, static_cast<UINT>(r), nullptr, SPIF_SENDCHANGE) != FALSE;
+    } else if (s == "mouse_trails_off") {
+        const int n = std::clamp(ControlPanelInt(L"Mouse", L"MouseTrails", 0), 0, 20);
+        ok = SystemParametersInfoW(SPI_SETMOUSETRAILS, static_cast<UINT>(n), nullptr, SPIF_SENDCHANGE) != FALSE;
+    } else return;
+    if (!ok) Log("live_refresh_failed", s);   // the registry change is still in place; it then applies at next sign-in
 }
 
+bool Restore(const Tweak& t, const Json& tx) {
+    // Validate the complete journal snapshot before touching anything. A partial/foreign snapshot is unsafe.
+    if (!tx.isObject() || tx.getString("tweak") != t.id || tx.getString("tx").empty()) return false;
+    const Json* ops = tx.find("ops");
+    const Json* svs = tx.find("svcs");
+    if (!ops || !ops->isArray() || ops->size() != t.ops.size()) return false;
+    if (!svs || !svs->isArray() || svs->size() != t.svcs.size()) return false;
+    for (size_t i = 0; i < ops->size(); ++i) {
+        const Json& snap = ops->at(i);
+        const Json* existed = snap.find("existed");
+        if (!snap.isObject() || !existed || !existed->isBool()) return false;
+        if (existed->asBool()) {
+            const Json* value = snap.find(t.ops[i].type == REG_DWORD ? "dword" : "sz");
+            if (!value || (t.ops[i].type == REG_DWORD ? !value->isNumber() : !value->isString())) return false;
+            if (t.ops[i].type == REG_DWORD && (value->asNumber() < 0 || value->asNumber() > 4294967295.0 || std::floor(value->asNumber()) != value->asNumber())) return false;
+            if (t.ops[i].type == REG_SZ && value->asString().size() > 2048) return false;
+        }
+    }
+    for (size_t i = 0; i < svs->size(); ++i) {
+        const Json& snap = svs->at(i); const Json* existed = snap.find("existed");
+        if (!snap.isObject() || !existed || !existed->isBool()) return false;
+        if (existed->asBool()) {
+            const Json* start = snap.find("start"); const Json* delayed = snap.find("delayed");
+            if (!start || !start->isNumber() || !delayed || !delayed->isBool()) return false;
+            const double n = start->asNumber();
+            if (n < SERVICE_BOOT_START || n > SERVICE_DISABLED || std::floor(n) != n) return false;
+        }
+    }
+    GUID previous{};
+    if (t.power) {
+        const Json* power = tx.find("powerPrev");
+        if (!power || !power->isString() || !ParseGuid(power->asString(), previous) || !SchemeExists(previous)) return false;
+    }
+
+    bool ok = true;
+    for (size_t i = 0; i < ops->size(); ++i) {
+        const Json& snap = ops->at(i); const Op& op = t.ops[i];
+        bool restored = false;
+        if (snap.getBool("existed")) {
+            restored = op.type == REG_DWORD
+                ? WriteVal(op, REG_DWORD, static_cast<DWORD>(snap.getNumber("dword")), L"")
+                : WriteVal(op, REG_SZ, 0, Widen(snap.getString("sz")));
+        } else restored = DeleteVal(op);
+        if (!restored) ok = false;
+    }
+    for (size_t i = 0; i < svs->size(); ++i) {
+        const Json& snap = svs->at(i);
+        if (!snap.getBool("existed")) continue;
+        if (!WriteSvc(t.svcs[i], static_cast<DWORD>(snap.getNumber("start")), snap.getBool("delayed"))) ok = false;
+    }
+    if (t.power && PowerSetActiveScheme(nullptr, &previous) != ERROR_SUCCESS) ok = false;
+
+    // Verify the restored Registry/service/power state against the journal snapshot.
+    for (size_t i = 0; i < ops->size(); ++i) {
+        const Json& snap = ops->at(i); const Val now = ReadVal(t.ops[i]);
+        if (!now.readOk) { ok = false; continue; }
+        if (!snap.getBool("existed")) { if (now.exists) ok = false; }
+        else if (!now.exists || now.unsupported || now.type != t.ops[i].type) ok = false;
+        else if (t.ops[i].type == REG_DWORD) { if (now.dword != static_cast<DWORD>(snap.getNumber("dword"))) ok = false; }
+        else if (now.sz != Widen(snap.getString("sz"))) ok = false;
+    }
+    for (size_t i = 0; i < svs->size(); ++i) {
+        const Json& snap = svs->at(i); const SvcVal now = ReadSvc(t.svcs[i]);
+        if (!now.readOk) { ok = false; continue; }
+        if (snap.getBool("existed")) {
+            if (!now.present || now.start != static_cast<DWORD>(snap.getNumber("start")) || (now.start == SERVICE_AUTO_START && now.delayed != snap.getBool("delayed"))) ok = false;
+        }
+    }
+    if (t.power) { GUID now{}; if (!GetActiveScheme(now) || !IsEqualGUID(now, previous)) ok = false; }
+    RefreshLiveSession(t.id);
+    return ok;
+}
 bool IsApplied(const Tweak& t) {
     if (t.power) { GUID g{}; return GetActiveScheme(g) && IsEqualGUID(g, kHighPerf); }
     for (const auto& o : t.ops) if (!Matches(o, ReadVal(o))) return false;
@@ -339,7 +446,7 @@ bool IsApplied(const Tweak& t) {
 bool Available(const Tweak& t, std::string& why) {
     if (t.power && !SchemeExists(kHighPerf)) { why = "unsupported"; return false; }
     if (const TweakMeta* m = FindMeta(t.id)) { std::string r; if (!TweakSupported(*m, GetBuildInfo(), r)) { why = "unsupported"; return false; } }
-    for (const auto& sv : t.svcs) if (!ReadSvc(sv).present) { why = "unsupported"; return false; }
+    for (const auto& sv : t.svcs) { const SvcVal v = ReadSvc(sv); if (!v.readOk) { why = "service_query_failed"; return false; } if (!v.present) { why = "unsupported"; return false; } }
     if (NeedsAdmin(t) && !IsElevated()) { why = "needs_admin"; return false; }
     return true;
 }
@@ -365,11 +472,12 @@ Json Tweaks_List() {
         }
         arr.push(o);
     }
-    out.set("tweaks", arr); out.set("elevated", IsElevated()); out.set("historyNote", g_histNote);
+    out.set("tweaks", arr); out.set("elevated", IsElevated()); out.set("historyNote", g_histNote); out.set("historyWritable", HistoryWritable());
     return out;
 }
 
 Json Tweaks_Preview(const std::string& id, std::string& err) {
+    std::lock_guard<std::mutex> lk(g_mx); LoadHist();
     const Tweak* t = FindTweak(id); if (!t) { err = "UNKNOWN_TWEAK"; return Json(); }
     Json arr = Json::array();
     if (t->power) {
@@ -378,23 +486,27 @@ Json Tweaks_Preview(const std::string& id, std::string& err) {
         arr.push(o);
     }
     for (const auto& op : t->ops) {
-        Val v = ReadVal(op); Json o = Json::object();
+        Val v = ReadVal(op); if (!v.readOk) { err = "REGISTRY_READ_FAILED"; return Json(); } Json o = Json::object();
         o.set("target", OpLabel(op)); o.set("current", ShowVal(v));
         o.set("next", op.type == REG_DWORD ? std::to_string(op.dword) : Narrow(op.dxMerge ? DxMerged(v.sz) : std::wstring(op.sz)));
         arr.push(o);
     }
     for (const auto& sv : t->svcs) {
-        SvcVal v = ReadSvc(sv); Json o = Json::object();
+        SvcVal v = ReadSvc(sv); if (!v.readOk) { err = "SERVICE_QUERY_FAILED"; return Json(); } Json o = Json::object();
         o.set("target", "Service " + Narrow(sv.name) + " start type"); o.set("current", v.present ? SvcStartName(v.start) : "(not installed)");
         o.set("next", SvcStartName(sv.target));
-        o.set("activeDependents", static_cast<unsigned long long>(SvcActiveDependents(sv)));
+        const size_t dependents = SvcActiveDependents(sv);
+        if (dependents == (std::numeric_limits<size_t>::max)()) { err = "SERVICE_DEPENDENCY_CHECK_FAILED"; return Json(); }
+        o.set("activeDependents", static_cast<unsigned long long>(dependents));
         arr.push(o);
     }
     Json res = Json::object(); res.set("id", id); res.set("changes", arr); return res;
 }
 
 Json Tweaks_Apply(const std::string& id, std::string& err) {
+    std::lock_guard<std::recursive_mutex> opLock(g_operationMx);
     std::lock_guard<std::mutex> lk(g_mx); LoadHist();
+    if (!HistoryWritable()) { err = "HISTORY_UNAVAILABLE_FAIL_CLOSED"; return Json(); }
     const Tweak* t = FindTweak(id); if (!t) { err = "UNKNOWN_TWEAK"; return Json(); }
     std::string why;
     if (!Available(*t, why)) { err = why == "needs_admin" ? "ADMIN_REQUIRED" : "UNSUPPORTED"; return Json(); }
@@ -402,7 +514,11 @@ Json Tweaks_Apply(const std::string& id, std::string& err) {
     if (IsApplied(*t)) { err = "ALREADY_APPLIED"; return Json(); }
 
     // dependency guard: never change a service while running services depend on it
-    for (const auto& sv : t->svcs) if (SvcActiveDependents(sv) > 0) { err = "SERVICE_HAS_ACTIVE_DEPENDENTS"; return Json(); }
+    for (const auto& sv : t->svcs) {
+        const size_t dependents = SvcActiveDependents(sv);
+        if (dependents == (std::numeric_limits<size_t>::max)()) { err = "SERVICE_DEPENDENCY_CHECK_FAILED"; return Json(); }
+        if (dependents > 0) { err = "SERVICE_HAS_ACTIVE_DEPENDENTS"; return Json(); }
+    }
 
     // 1) snapshot
     Json tx = Json::object(); Json ops = Json::array(); std::vector<Val> before;
@@ -417,7 +533,7 @@ Json Tweaks_Apply(const std::string& id, std::string& err) {
     }
     Json svs = Json::array();
     for (const auto& sv : t->svcs) {
-        SvcVal v = ReadSvc(sv); Json s = Json::object(); s.set("existed", v.present);
+        SvcVal v = ReadSvc(sv); if (!v.readOk || !v.present) { err = "SERVICE_QUERY_FAILED"; return Json(); } Json s = Json::object(); s.set("existed", v.present);
         if (v.present) { s.set("start", static_cast<unsigned>(v.start)); s.set("delayed", v.delayed); }
         svs.push(s);
     }
@@ -471,12 +587,15 @@ Json Tweaks_Apply(const std::string& id, std::string& err) {
         err = "ROLLBACK_FAILED";
         return Json();
     }
+    RefreshLiveSession(t->id);
     Log("applied", id);
     Json res = Json::object(); res.set("id", id); res.set("tx", txid); res.set("reboot", t->reboot); return res;
 }
 
 Json Tweaks_Revert(const std::string& id, std::string& err) {
+    std::lock_guard<std::recursive_mutex> opLock(g_operationMx);
     std::lock_guard<std::mutex> lk(g_mx); LoadHist();
+    if (!HistoryWritable()) { err = "HISTORY_UNAVAILABLE_FAIL_CLOSED"; return Json(); }
     const Tweak* t = FindTweak(id); if (!t) { err = "UNKNOWN_TWEAK"; return Json(); }
     const Json* tx = FindLatest(id, "applied");
     if (!tx) { err = "NOTHING_TO_REVERT"; return Json(); }
@@ -509,6 +628,8 @@ Json Tweaks_Revert(const std::string& id, std::string& err) {
 }
 
 Json Tweaks_RevertAll() {
+    std::lock_guard<std::recursive_mutex> opLock(g_operationMx);
+    { std::lock_guard<std::mutex> lk(g_mx); LoadHist(); if (!HistoryWritable()) { Json blocked = Json::object(); blocked.set("reverted", 0); blocked.set("failed", 0); blocked.set("error", "HISTORY_UNAVAILABLE_FAIL_CLOSED"); return blocked; } }
     int ok = 0, fail = 0;
     for (const auto& t : Catalog()) {
         bool has; { std::lock_guard<std::mutex> lk(g_mx); LoadHist(); has = FindLatest(t.id, "applied") != nullptr; }
@@ -528,11 +649,12 @@ Json Tweaks_History() {
         o.set("time", t.getNumber("time")); o.set("status", t.getString("status"));
         arr.push(o);
     }
-    Json r = Json::object(); r.set("history", arr); return r;
+    Json r = Json::object(); r.set("history", arr); r.set("historyNote", g_histNote); r.set("historyWritable", HistoryWritable()); return r;
 }
 
 Json Tweaks_ExportBackup(std::string& err) {
     std::lock_guard<std::mutex> lk(g_mx); LoadHist();
+    if (!HistoryWritable()) { err = "HISTORY_UNAVAILABLE_FAIL_CLOSED"; return Json(); }
     Json txs = Json::array();
     for (size_t i = 0; i < g_store->size(); ++i) txs.push(g_store->at(i));
     Json doc = Json::object();
@@ -550,7 +672,9 @@ Json Tweaks_ExportBackup(std::string& err) {
 }
 
 int Tweaks_RecoverPending() {
+    std::lock_guard<std::recursive_mutex> opLock(g_operationMx);
     std::lock_guard<std::mutex> lk(g_mx); LoadHist();
+    if (!HistoryWritable()) { Log("recovery_blocked", "history unavailable; manual recovery required"); return -1; }
     bool changed = false; int unresolved = 0;
     for (const auto& txid : g_store->withStatus("pending")) {
         int idx = g_store->indexOf(txid); if (idx < 0) continue;
@@ -597,6 +721,69 @@ Json PlanToJson(const std::vector<PlanItem>& plan) {
     return arr;
 }
 const char* TypeName(DWORD t) { return t == REG_DWORD ? "REG_DWORD" : "REG_SZ"; }
+
+std::string ReadSmallText(const std::wstring& path, size_t cap = 8u << 20) {
+    std::ifstream f(path, std::ios::binary); if (!f) return {};
+    f.seekg(0, std::ios::end); const auto n = f.tellg(); if (n <= 0 || static_cast<unsigned long long>(n) > cap) return {};
+    f.seekg(0, std::ios::beg); return std::string(std::istreambuf_iterator<char>(f), {});
+}
+std::string XmlDecode(std::string s) {
+    const std::pair<const char*, const char*> e[] = {{"&amp;","&"},{"&lt;","<"},{"&gt;",">"},{"&quot;","\""},{"&apos;","'"}};
+    for (const auto& p : e) { size_t at=0; while ((at=s.find(p.first,at))!=std::string::npos) { s.replace(at,strlen(p.first),p.second); at+=strlen(p.second); } }
+    return s;
+}
+std::string XmlAttr(const std::string& tag, const char* key) {
+    const std::regex re(std::string("(?:^|\\s") + key + R"rx(\s*=\s*"([^"]*)")rx"); std::smatch m;
+    return std::regex_search(tag,m,re) ? XmlDecode(m[1].str()) : std::string();
+}
+std::string AdmlString(const std::string& xml, const std::string& id) {
+    if (id.empty()) return {};
+    const std::regex re("<string\\b[^>]*\\bid\\s*=\\s*\""+id+"\"[^>]*>([\\s\\S]*?)</string>",std::regex::icase); std::smatch m;
+    if(!std::regex_search(xml,m,re))return {}; std::string v=m[1].str();
+    v=std::regex_replace(v,std::regex("<[^>]*>"),""); return XmlDecode(v);
+}
+std::string ResolveAdml(const std::string& ref,const std::string& adml) {
+    if(ref.size()<10 || ref.rfind("$(string.",0)!=0 || ref.back()!=')')return ref;
+    return AdmlString(adml,ref.substr(9,ref.size()-10));
+}
+Json ReadAdmxInfo(const TweakMeta& meta) {
+    Json o=Json::object(); o.set("parsed",false);
+    if(!meta.admxFile[0]||!meta.admxPolicy[0])return o;
+    wchar_t win[MAX_PATH]{}; if(!GetWindowsDirectoryW(win,MAX_PATH))return o;
+    std::wstring base=std::wstring(win)+L"\\PolicyDefinitions\\"+Widen(meta.admxFile);
+    std::string xml=ReadSmallText(base); if(xml.empty())return o;
+    std::wstring langDir=std::wstring(win)+L"\\PolicyDefinitions\\en-US\\";
+    LANGID lid=GetUserDefaultUILanguage(); wchar_t locale[LOCALE_NAME_MAX_LENGTH]{};
+    if(LCIDToLocaleName(MAKELCID(lid,SORT_DEFAULT),locale,LOCALE_NAME_MAX_LENGTH,0)) {
+        std::wstring candidate=std::wstring(win)+L"\\PolicyDefinitions\\"+locale+L"\\";
+        if(GetFileAttributesW((candidate+Widen(std::string(meta.admxFile,meta.admxFile+strlen(meta.admxFile)-4)+".adml")).c_str())!=INVALID_FILE_ATTRIBUTES)langDir=candidate;
+    }
+    std::string adml=ReadSmallText(langDir+Widen(std::string(meta.admxFile,meta.admxFile+strlen(meta.admxFile)-4)+".adml"));
+    const std::regex policyRe("<policy\\b([^>]*)>([\\s\\S]*?)</policy>",std::regex::icase);
+    for(std::sregex_iterator it(xml.begin(),xml.end(),policyRe),end;it!=end;++it){
+        const std::string attrs=(*it)[1].str(); if(XmlAttr(attrs,"name")!=meta.admxPolicy)continue;
+        const std::string body=(*it)[2].str();
+        const std::string display=ResolveAdml(XmlAttr(attrs,"displayName"),adml);
+        const std::string explain=ResolveAdml(XmlAttr(attrs,"explainText"),adml);
+        o.set("parsed",true);o.set("policyName",meta.admxPolicy);o.set("class",XmlAttr(attrs,"class"));o.set("registryKey",XmlAttr(attrs,"key"));o.set("valueName",XmlAttr(attrs,"valueName"));o.set("displayName",display);o.set("explainText",explain);o.set("language",adml.empty()?"unresolved":"en-US-or-user-locale");
+        auto block=[&](const char* name){std::regex r(std::string("<")+name+"\\b[^>]*>([\\s\\S]*?)</"+name+">",std::regex::icase);std::smatch m;return std::regex_search(body,m,r)?m[1].str():std::string();};
+        o.set("enabledValueXml",block("enabledValue"));o.set("disabledValueXml",block("disabledValue"));return o;
+    }
+    return o;
+}
+Json ObserveRegistryValue(HKEY root,const wchar_t* path,const wchar_t* name) {
+    Json o=Json::object(); DWORD type=0, d=0, cb=sizeof(d); LONG rc=RegGetValueW(root,path,name,RRF_RT_REG_DWORD|RRF_SUBKEY_WOW6464KEY,&type,&d,&cb);
+    if(rc==ERROR_SUCCESS){o.set("exists",true);o.set("type","REG_DWORD");o.set("value",static_cast<unsigned>(d));return o;}
+    wchar_t b[2048]{};cb=sizeof(b);rc=RegGetValueW(root,path,name,RRF_RT_REG_SZ|RRF_SUBKEY_WOW6464KEY,&type,b,&cb);
+    if(rc==ERROR_SUCCESS){o.set("exists",true);o.set("type","REG_SZ");o.set("value",Narrow(b));return o;}
+    o.set("exists",false);o.set("error",static_cast<unsigned>(rc));return o;
+}
+const wchar_t* MdmPolicyPath(const std::string& id) {
+    if(id=="gamedvr_policy")return L"SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\ApplicationManagement\\AllowGameDVR";
+    if(id=="bg_apps_policy")return L"SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\Privacy\\LetAppsRunInBackground";
+    if(id=="do_http_only")return L"SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\DeliveryOptimization\\DODownloadMode";
+    return nullptr;
+}
 } // namespace
 
 Json Tweaks_Catalog() {
@@ -652,10 +839,47 @@ Json Tweaks_PolicyCatalog() {
         const char* state = readError ? "read_error" : (!anyExists ? "not_configured" : (allMatch ? (ours ? "applied_by_app" : "set_externally_same_value") : "set_externally_different_value"));
         o.set("state", state); o.set("conflict", !readError && anyExists && !allMatch && !ours);
         o.set("registry", ops);
+        o.set("admx", ReadAdmxInfo(*m));
+        Json sources=Json::array();
+        for(const auto& op:t.ops){
+            Json machine=ObserveRegistryValue(HKEY_LOCAL_MACHINE,op.path,op.name);machine.set("source","HKLM\\SOFTWARE\\Policies");sources.push(machine);
+            Json user=ObserveRegistryValue(HKEY_CURRENT_USER,op.path,op.name);user.set("source","HKCU policy mirror");sources.push(user);
+            if(const wchar_t* mdm=MdmPolicyPath(t.id)){Json mdmValue=ObserveRegistryValue(HKEY_LOCAL_MACHINE,mdm,L"value");mdmValue.set("source","MDM PolicyManager current device");sources.push(mdmValue);}
+            const std::wstring rsop=L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Group Policy\\State\\Machine\\"+std::wstring(op.path);
+            Json gp=ObserveRegistryValue(HKEY_LOCAL_MACHINE,rsop.c_str(),op.name);gp.set("source","Group Policy State (machine/RSoP registry)");sources.push(gp);
+        }
+        o.set("observedSources",sources);
+        o.set("precedenceNote","Reports registry observations from HKLM, HKCU mirror and PolicyManager MDM. Windows policy precedence and RSoP are not inferred from registry presence alone.");
         if (!EditionHasGpedit(bi.edition)) o.set("policyNote", "NO_GPEDIT_ON_THIS_EDITION");
         arr.push(o);
     }
     out.set("policies", arr); return out;
+}
+
+Json Tweaks_PolicyExport(std::string& err) {
+    std::lock_guard<std::mutex> lk(g_mx); LoadHist();
+    if(!HistoryWritable()){err="HISTORY_UNAVAILABLE_FAIL_CLOSED";return Json();}
+    Json entries=Json::array();
+    for(const auto&t:Catalog())if(std::string(t.kind)=="policy"){Json x=Json::object();x.set("id",t.id);x.set("appliedByApp",IsApplied(t));entries.push(x);}
+    Json doc=Json::object();doc.set("format","black_core_policy_state");doc.set("version",1);doc.set("created",static_cast<long long>(std::time(nullptr)));doc.set("checksum",TxStore::checksum(entries.dump()));doc.set("entries",entries);
+    const std::wstring file=SubDir(L"exports")+L"\\policy-export-"+std::to_wstring(static_cast<long long>(std::time(nullptr)))+L"-"+std::to_wstring(GetTickCount64())+L".json";
+    if(!WriteFileAtomic(file,doc.dump())){err="POLICY_EXPORT_FAILED";return Json();}
+    Json out=Json::object();out.set("file",Narrow(file));out.set("name",Narrow(file.substr(file.find_last_of(L"\\")+1)));out.set("count",static_cast<unsigned>(entries.size()));return out;
+}
+
+Json Tweaks_PolicyImport(const std::string& name,std::string& err) {
+    std::lock_guard<std::recursive_mutex> opLock(g_operationMx);
+    if(name.size()<20||name.size()>80||name.rfind("policy-export-",0)!=0||name.compare(name.size()-5,5,".json")!=0||name.find("..")!=std::string::npos||name.find_first_of("/\\:")!=std::string::npos){err="BAD_POLICY_EXPORT_NAME";return Json();}
+    std::string raw;const std::wstring path=SubDir(L"exports")+L"\\"+Widen(name);if(!ReadFileText(path,raw)||raw.size()>(1u<<20)){err="POLICY_EXPORT_NOT_FOUND_OR_TOO_LARGE";return Json();}
+    Json doc;if(!Json::parse(raw,doc,1u<<20)||!doc.isObject()||doc.getString("format")!="black_core_policy_state"||doc.getNumber("version")!=1){err="POLICY_EXPORT_INVALID";return Json();}
+    const Json* entries=doc.find("entries");if(!entries||!entries->isArray()||entries->size()>64||doc.getString("checksum")!=TxStore::checksum(entries->dump())){err="POLICY_EXPORT_CHECKSUM_FAILED";return Json();}
+    std::vector<std::pair<std::string,bool>> desired;
+    for(size_t i=0;i<entries->size();++i){const Json&x=entries->at(i);const std::string id=x.getString("id");const Json*state=x.find("appliedByApp");const Tweak*t=FindTweak(id);if(!x.isObject()||!state||!state->isBool()||!t||std::string(t->kind)!="policy"){err="POLICY_EXPORT_CONTAINS_INVALID_OR_UNKNOWN_ID";return Json();}if(std::any_of(desired.begin(),desired.end(),[&](const auto&v){return v.first==id;})){err="POLICY_EXPORT_DUPLICATE_ID";return Json();}desired.emplace_back(id,state->asBool());}
+    {std::lock_guard<std::mutex>lk(g_mx);LoadHist();if(!HistoryWritable()){err="HISTORY_UNAVAILABLE_FAIL_CLOSED";return Json();}if(!g_store->withStatus("pending").empty()){err="ROLLBACK_PENDING";return Json();}}
+    std::string safetyErr;Json safety=Tweaks_ExportBackup(safetyErr);if(!safetyErr.empty()){err="SAFETY_EXPORT_FAILED";return Json();}
+    Json results=Json::array();int ok=0,failed=0;
+    for(const auto&item:desired){bool current=false;{std::lock_guard<std::mutex>lk(g_mx);LoadHist();const Tweak*t=FindTweak(item.first);current=t&&IsApplied(*t);}std::string e;if(current!=item.second){if(item.second)Tweaks_Apply(item.first,e);else Tweaks_Revert(item.first,e);}Json r=Json::object();r.set("id",item.first);r.set("requestedApplied",item.second);r.set("result",e.empty()?"ok":e);results.push(r);if(e.empty())++ok;else ++failed;}
+    Json out=Json::object();out.set("safetyBackup",safety.getString("file"));out.set("results",results);out.set("ok",ok);out.set("failed",failed);if(failed){std::string full=safety.getString("file");const size_t slash=full.find_last_of("/\\");const std::string backupName=slash==std::string::npos?full:full.substr(slash+1);std::string restoreErr;Json rollback=Backup_Restore(backupName,restoreErr);out.set("automaticRollback",restoreErr.empty());if(!restoreErr.empty()){out.set("rollbackError",restoreErr);err="POLICY_IMPORT_FAILED_AND_SAFETY_RESTORE_FAILED";}else err="POLICY_IMPORT_FAILED_SAFETY_BACKUP_RESTORED";}return out;
 }
 
 std::vector<std::string> Tweaks_AppliedIds() {
@@ -674,7 +898,7 @@ Json Tweaks_RecoveryStatus() {
         o.set("error", t.getString("error")); o.set("attempts", static_cast<int>(t.getNumber("attempts")));
         arr.push(o);
     }
-    out.set("pending", arr); out.set("unresolved", static_cast<unsigned>(arr.size())); out.set("historyNote", g_histNote);
+    out.set("pending", arr); out.set("unresolved", static_cast<unsigned>(arr.size())); out.set("historyNote", g_histNote); out.set("historyWritable", HistoryWritable());
     out.set("canRetry", !arr.size() ? false : true); out.set("elevated", IsElevated());
     return out;
 }
@@ -707,6 +931,8 @@ Json Backup_Inspect(const std::string& name, std::string& err) {
 }
 
 Json Backup_Restore(const std::string& name, std::string& err) {
+    std::lock_guard<std::recursive_mutex> opLock(g_operationMx);
+    { std::lock_guard<std::mutex> lk(g_mx); LoadHist(); if (!HistoryWritable()) { err = "HISTORY_UNAVAILABLE_FAIL_CLOSED"; return Json(); } }
     std::string text; BackupDoc d;
     if (!ReadExport(name, text, err) || !ValidateBackup(text, d, err)) return Json();
     std::vector<PlanItem> plan; bool pending = false;

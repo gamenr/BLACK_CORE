@@ -27,15 +27,16 @@
       <button class="nav-item active" data-page="overview"><i>◈</i><span data-i18n="nav.overview">Overview</span><b>01</b></button>
       <button class="nav-item" data-page="performance"><i>▲</i><span data-i18n="nav.performance">Performance</span><b>02</b></button>
       <button class="nav-item" data-page="policy"><i>⌘</i><span data-i18n="nav.policy">Policy Center</span><b>03</b></button>
-      <button class="nav-item" data-page="network"><i>⌁</i><span data-i18n="nav.network">Network</span><b>04</b></button>
-      <button class="nav-item" data-page="registry"><i>⌘</i><span data-i18n="nav.registry">Registry</span><b>05</b></button>
+      <button class="nav-item" data-page="registry"><i>⌖</i><span data-i18n="nav.registry">Registry</span><b>04</b></button>
+      <button class="nav-item" data-page="network"><i>⌁</i><span data-i18n="nav.network">Network</span><b>05</b></button>
       <button class="nav-item" data-page="backup"><i>⟲</i><span data-i18n="nav.backup">Backup & Restore</span><b>06</b></button>
       <button class="nav-item" data-page="gaming"><i>△</i><span data-i18n="nav.gaming">Gaming</span><b>07</b></button>
-      <button class="nav-item" data-page="diagnostics"><i>◇</i><span data-i18n="nav.diagnostics">Diagnostics</span><b>08</b></button>
-      <button class="nav-item" data-page="settings"><i>◫</i><span data-i18n="nav.settings">Settings</span><b>09</b></button>
+      <button class="nav-item" data-page="benchmark"><i>◉</i><span data-i18n="nav.benchmark">Benchmark</span><b>08</b></button>
+      <button class="nav-item" data-page="diagnostics"><i>◇</i><span data-i18n="nav.diagnostics">Diagnostics</span><b>09</b></button>
+      <button class="nav-item" data-page="settings"><i>◫</i><span data-i18n="nav.settings">Settings</span><b>10</b></button>
     </nav>
     <div class="side-bottom"><div class="engine"><span class="pulse"></span><div><strong>ENGINE ONLINE</strong><small id="engineSub">Native bridge</small></div></div>
-      <div class="ver">BLACK//CORE <span>v0.4.0</span></div></div>
+      <div class="ver">BLACK//CORE <span id="appVersionTop">—</span></div></div>
   </aside>
 
   <main>
@@ -87,14 +88,17 @@
       <section class="page" id="page-policy">
         <div class="ptitle"><div class="eyebrow"><i></i><span data-i18n="po.eyebrow">MODULE 03</span></div><h1><span data-i18n="po.h1a">Policy</span> <em data-i18n="po.h1b">center.</em></h1><p data-i18n="po.sub"></p></div>
         <div class="notice"><span>i</span><p data-i18n="po.notice"></p></div>
+        <article class="card wide"><div class="phead"><div><div class="eyebrow">LIVE POLICY STATE</div><h3 data-i18n="po.statusTitle">Policy status</h3></div><button class="btn ghost" id="poRefresh" data-i18n="po.refresh">REFRESH STATUS</button></div><div id="policyStatus" class="status-strip"><p class="muted" data-i18n="po.statusLoading">Loading policy state…</p></div></article>
         <div class="tweaks" id="tweaksPolicy"></div>
+        <article class="card wide"><div class="phead"><div><div class="eyebrow">POLICY SOURCE INSPECTOR</div><h3 data-i18n="po.sourceInspector">ADMX / ADML & effective sources</h3></div><div class="btn-row"><button class="btn" id="policyExportBtn" data-i18n="po.exportState">EXPORT POLICY STATE</button></div></div><div class="btn-row"><input id="policyImportName" placeholder="policy-export-....json"><button class="btn ghost" id="policyImportBtn" data-i18n="po.importState">IMPORT POLICY STATE</button></div><div id="policyDetails"><p class="muted">Policy metadata is loaded from the native engine.</p></div><p class="muted small" data-i18n="po.sourceDisclaimer">HKLM, HKCU and MDM registry observations are shown separately. Registry presence alone is not treated as authoritative RSoP or policy precedence. Export/import covers BLACK//CORE-owned policy states only; external domain/MDM policy settings are never overwritten by import.</p><div id="policyTransferStatus" class="muted small" aria-live="polite"></div></article>
       </section>
+
 
       <!-- REGISTRY / INPUT -->
       <section class="page" id="page-registry">
-        <div class="ptitle"><div class="eyebrow"><i></i><span data-i18n="rg.eyebrow">MODULE 05 / INPUT</span></div><h1><span data-i18n="rg.h1a">Registry</span> <em data-i18n="rg.h1b">optimizer.</em></h1><p data-i18n="rg.sub">Per-user input preferences with preview and rollback.</p></div>
-        <div class="notice warn"><span>!</span><p data-i18n="rg.notice">These options change pointer acceleration or keyboard repeat behaviour. They do not reduce mouse sensor, USB polling, or hardware input latency. Test one change at a time.</p></div>
-        <div class="tweaks" id="tweaksInput"></div>
+        <div class="ptitle"><div class="eyebrow"><i></i><span data-i18n="rg.eyebrow">MODULE 04 / REGISTRY</span></div><h1><span data-i18n="rg.h1a">Registry</span> <em data-i18n="rg.h1b">optimizer.</em></h1><p data-i18n="rg.sub">Per-user Windows preferences with preview, verification and rollback.</p></div>
+        <div class="notice warn"><span>!</span><p data-i18n="rg.notice">Input options change pointer acceleration, pointer trails or held-key repeat behaviour. They do not reduce USB polling, sensor latency or first-keypress hardware latency. Apply one item at a time.</p></div>
+        <div class="tweaks" id="tweaksRegistry"></div>
       </section>
 
       <!-- NETWORK -->
@@ -109,16 +113,40 @@
             <canvas id="pingSpark" class="spark"></canvas></article>
         </div>
         <div class="grid2 network-extra">
+          <article class="card"><div class="phead"><div><div class="eyebrow">LIVE LINK / GATEWAY</div><h3 data-i18n="nt.monitorTitle">Connection status</h3></div><button class="btn ghost" id="netMonitorRefresh" data-i18n="nt.refresh">REFRESH</button></div><div id="networkMonitor" class="status-strip"><p class="muted" data-i18n="nt.monitorLoading">Sampling network counters…</p></div></article>
           <article class="card"><div class="phead"><div><div class="eyebrow">LINK / ROUTING</div><h3 data-i18n="nt.details">Interface details</h3></div><button class="btn ghost" id="netRefresh" data-i18n="nt.refresh">REFRESH</button></div><div id="networkDetails" class="network-details"><p class="muted" data-i18n="nt.loading">Loading network diagnostics…</p></div></article>
           <article class="card"><div class="phead"><div><div class="eyebrow">DNS / RESOLVER</div><h3 data-i18n="nt.dnsTitle">DNS benchmark</h3></div><button class="btn" id="dnsBenchmarkBtn" data-i18n="nt.dnsRun">RUN BENCHMARK</button></div><div id="dnsResults"><p class="muted" data-i18n="nt.dnsHint">Measures resolver response from this PC. Does not change DNS settings.</p></div></article>
         </div>
-        <article class="card network-monitor"><div class="phead"><div><div class="eyebrow">LIVE / TELEMETRY</div><h3 data-i18n="nt.monitorTitle">Live network monitor</h3></div><span class="live-dot" id="netLiveState">IDLE</span></div><div class="monitor-stats"><div class="stat"><small>DOWNLOAD</small><strong id="netDown">—</strong><small>Mbps</small></div><div class="stat"><small>UPLOAD</small><strong id="netUp">—</strong><small>Mbps</small></div><div class="stat"><small>GATEWAY AVG</small><strong id="netGateway">—</strong><small>ms</small></div><div class="stat"><small>PACKET LOSS</small><strong id="netLoss">—</strong><small>%</small></div><div class="stat"><small>JITTER</small><strong id="netJitter">—</strong><small>ms</small></div></div><canvas id="netHistory" class="spark net-history"></canvas><p class="muted" id="netMonitorNote" data-i18n="nt.monitorHint">Rates are calculated from interface byte-counter deltas. Gateway ICMP may be blocked by some routers.</p></article>
+        <article class="card wide network-config">
+          <div class="phead"><div><div class="eyebrow">CONTROLLED CONFIGURATION</div><h3 data-i18n="nt.configTitle">Network configuration</h3></div><button class="btn ghost" id="netConfigRefresh">REFRESH</button></div>
+          <p class="muted small" data-i18n="nt.configIntro">All writes require administrator rights and create a restore point first. DNS controls IPv4 only in this release; IPv6 settings are left unchanged.</p>
+          <div class="grid2">
+            <div><label for="netAdapterSelect" data-i18n="nt.adapterSelect">Adapter</label><select id="netAdapterSelect"></select></div>
+            <div><label for="netDnsServers" data-i18n="nt.dnsInput">IPv4 DNS servers (comma separated)</label><input id="netDnsServers" placeholder="1.1.1.1, 1.0.0.1"><button class="btn" id="netDnsApply" data-i18n="nt.applyDns">APPLY DNS</button><button class="btn ghost" id="netDnsRestore" data-i18n="nt.restoreDns">RESTORE DNS</button></div>
+            <div><label for="netMtuValue" data-i18n="nt.mtuInput">IPv4 MTU (576–9000)</label><input id="netMtuValue" type="number" min="576" max="9000" value="1500"><button class="btn" id="netMtuApply" data-i18n="nt.applyMtu">APPLY MTU</button><button class="btn ghost" id="netMtuRestore" data-i18n="nt.restoreMtu">RESTORE MTU</button></div>
+            <div><label for="netTcpLevel" data-i18n="nt.tcpLevel">TCP Receive Auto-Tuning</label><select id="netTcpLevel"><option value="normal">normal</option><option value="restricted">restricted</option><option value="highlyrestricted">highlyrestricted</option><option value="disabled">disabled</option><option value="experimental">experimental</option></select><button class="btn" id="netTcpApply" data-i18n="nt.applyTcp">APPLY TCP LEVEL</button><button class="btn ghost" id="netTcpRestore" data-i18n="nt.restoreTcp">RESTORE TCP</button></div>
+            <div><label for="netMtuTarget" data-i18n="nt.pathMtuTarget">Path MTU test target (IPv4)</label><input id="netMtuTarget" value="1.1.1.1"><button class="btn" id="netPathMtu" data-i18n="nt.pathMtuTest">TEST PATH MTU</button><div id="netPathMtuResult" class="muted small"></div></div>
+          </div>
+          <div class="btn-row"><button class="btn ghost" id="netBeforeBtn" data-i18n="nt.captureBefore">CAPTURE BEFORE</button><button class="btn" id="netAfterBtn" data-i18n="nt.captureAfter">CAPTURE AFTER / COMPARE</button></div>
+          <div id="netCompareResult" class="net-detail muted small">Capture a baseline before changing settings, then capture after to compare DNS and gateway response. Link throughput is passive traffic observed during the sample, not a generated speed test.</div>
+          <div id="netConfigStatus" class="muted small" aria-live="polite"></div>
+        </article>
+        <article class="panel" id="fivemQosCard">
+          <div class="phead"><div><div class="eyebrow">FIVEM · QOS</div><h3 data-i18n="qos.title">FiveM traffic priority (QoS / DSCP)</h3></div><button class="btn ghost" id="qosRefresh" data-i18n="qos.refresh">SCAN FILES</button></div>
+          <p class="muted small" data-i18n="qos.intro">Scans the FiveM install folder and running processes, then marks the network packets of every FiveM executable found (FiveM.exe and every FiveM_bNNNN_GTAProcess.exe game build). Requires administrator rights and creates a restore point first. By default it does not limit bandwidth; an optional outbound cap is available below. It does not change the TCP stack.</p>
+          <div class="grid2"><div><label for="qosDscp" data-i18n="qos.dscp">Priority mark (DSCP)</label><select id="qosDscp"><option value="46">46 · EF (lowest latency)</option><option value="34">34 · AF41 (interactive)</option></select><label for="qosThrottle" data-i18n="qos.throttle">Outbound cap for FiveM only (optional)</label><select id="qosThrottle"><option value="0" data-i18n="qos.noCap">No cap (recommended)</option><option value="25">25 Mbps</option><option value="50">50 Mbps</option><option value="100">100 Mbps</option><option value="200">200 Mbps</option></select><div class="muted small" data-i18n="qos.throttleNote">A cap only limits data your PC SENDS for these executables. It cannot limit downloads and cannot raise a slower connection. Set too low it adds lag.</div><button class="btn" id="qosApply" data-i18n="qos.apply">APPLY TO ALL FOUND</button><button class="btn ghost" id="qosRestore" data-i18n="qos.restore">REMOVE BLACK//CORE POLICIES</button></div></div>
+          <div id="qosList" class="net-detail muted small" aria-live="polite"></div>
+          <div id="qosStatus" class="muted small" aria-live="polite"></div>
+        </article>
         <div class="notice"><span>i</span><p data-i18n="nt.note"></p></div>
       </section>
 
       <!-- BACKUP -->
       <section class="page" id="page-backup">
-        <div class="ptitle"><div class="eyebrow"><i></i><span data-i18n="bk.eyebrow">MODULE 06</span></div><h1><span data-i18n="bk.h1a">Backup</span> <em data-i18n="bk.h1b">& restore.</em></h1><p data-i18n="bk.sub"></p></div>
+        <div class="ptitle"><div class="eyebrow"><i></i><span data-i18n="bk.eyebrow">MODULE 05</span></div><h1><span data-i18n="bk.h1a">Backup</span> <em data-i18n="bk.h1b">& restore.</em></h1><p data-i18n="bk.sub"></p></div>
+        <article class="card wide"><div class="phead"><div><div class="eyebrow">EXPORTS</div><h3 data-i18n="br.title">Saved backups</h3></div>
+          <div class="btn-row"><button class="btn ghost" id="brRefresh" data-i18n="br.refresh">REFRESH</button></div></div>
+          <div class="table br" id="backupList"></div></article>
         <article class="card"><div class="phead"><div><div class="eyebrow">AUDIT TRAIL</div><h3 data-i18n="bk.history">Transaction history</h3></div>
           <div class="btn-row"><button class="btn ghost" id="exportBtn" data-i18n="bk.export">EXPORT BACKUP</button><button class="btn ghost" id="openExportsBtn" data-i18n="bk.openExports">OPEN EXPORTS</button><button class="btn ghost" id="logsBtn" data-i18n="bk.logs">OPEN LOG FOLDER</button><button class="btn" id="revertAllBtn" data-i18n="bk.revertAll">REVERT ALL</button></div></div>
           <div class="table" id="histTable"></div></article>
@@ -128,12 +156,25 @@
       <!-- GAMING -->
       <section class="page" id="page-gaming">
         <div class="ptitle"><div class="eyebrow"><i></i><span data-i18n="gm.eyebrow">MODULE 06</span></div><h1><span data-i18n="gm.h1a">Gaming</span> <em data-i18n="gm.h1b">profiles.</em></h1><p data-i18n="gm.sub"></p></div>
-        <article class="card roadmap">
-          <div class="road"><span>01</span><strong data-i18n="gm.i1"></strong><b data-i18n="gm.planned"></b></div>
-          <div class="road"><span>02</span><strong data-i18n="gm.i2"></strong><b data-i18n="gm.planned"></b></div>
-          <div class="road"><span>03</span><strong data-i18n="gm.i3"></strong><b data-i18n="gm.planned"></b></div>
-          <div class="road"><span>04</span><strong data-i18n="gm.i4"></strong><b data-i18n="gm.planned"></b></div>
-        </article>
+        <div class="notice"><span>i</span><p data-i18n="gm.notice"></p></div>
+        <div class="tweaks" id="profileList"></div>
+      </section>
+
+      <!-- BENCHMARK -->
+      <section class="page" id="page-benchmark">
+        <div class="ptitle"><div class="eyebrow"><i></i><span data-i18n="bn.eyebrow">MODULE 08 / BENCHMARK</span></div><h1><span data-i18n="bn.h1a">Benchmark</span> <em data-i18n="bn.h1b">lab.</em></h1><p data-i18n="bn.sub"></p></div>
+        <div class="notice"><span>i</span><p data-i18n="bn.notice"></p></div>
+        <article class="card wide bn"><div class="phead"><div><div class="eyebrow">LIVE TESTS</div><h3 data-i18n="bn.liveTitle">Measured CPU &amp; network</h3></div><div class="btn-row"><button class="btn" id="bnCpuRun" data-i18n="bn.cpuRun">RUN CPU TEST · 3 SEC</button><button class="btn" id="bnNetRun" data-i18n="bn.netRun">OBSERVE NETWORK · 10 SEC</button></div></div><p class="muted small">CPU test runs a deterministic multi-thread workload. Network test passively measures real interface traffic; start a trusted download or upload while it runs. It does not generate traffic or estimate idle-link maximum speed.</p><div id="bnLiveResult" class="status-strip"><p class="muted" data-i18n="bn.noLive">No live test run yet.</p></div></article>
+        <article class="card wide bn"><div class="phead"><div><div class="eyebrow">CAPTURES</div><h3 data-i18n="bn.caps">Captures</h3></div>
+          <div class="btn-row"><button class="btn ghost" id="bnRefresh" data-i18n="bn.refresh">REFRESH</button><button class="btn ghost" id="bnOpenCaps" data-i18n="bn.openCaps">OPEN CAPTURES FOLDER</button></div></div>
+          <div class="bn-label"><label for="bnLabel" data-i18n="bn.label">Run label</label><input id="bnLabel" class="bn-input" maxlength="32" autocomplete="off" spellcheck="false"></div>
+          <div class="table" id="bnCaps"></div></article>
+        <article class="card wide bn"><div class="phead"><div><div class="eyebrow">RUNS</div><h3 data-i18n="bn.runs">Saved runs</h3></div>
+          <div class="btn-row"><button class="btn ghost" id="bnAllCsv" data-i18n="bn.allCsv">EXPORT ALL · CSV</button><button class="btn ghost" id="bnAllJson" data-i18n="bn.allJson">EXPORT ALL · JSON</button><button class="btn ghost" id="bnOpenExp" data-i18n="bn.openExports">OPEN EXPORTS</button></div></div>
+          <div class="table" id="bnRuns"></div>
+          <div class="bn-actions"><span class="bn-sel" id="bnSel"></span>
+            <div class="btn-row"><button class="btn" id="bnCompare" data-i18n="bn.compare">COMPARE</button><button class="btn" id="bnReport" data-i18n="bn.report">BEFORE / AFTER REPORT</button><button class="btn ghost" id="bnExpCsv" data-i18n="bn.expCsv">EXPORT A/B · CSV</button><button class="btn ghost" id="bnExpJson" data-i18n="bn.expJson">EXPORT A/B · JSON</button></div></div>
+          <div id="bnOut"></div></article>
       </section>
 
       <!-- DIAGNOSTICS (read-only) -->
@@ -145,6 +186,7 @@
           <article class="card"><div class="phead"><div><div class="eyebrow">CPU</div><h3 data-i18n="dg.cpu">Processor &amp; scheduling</h3></div></div><dl class="kv" id="diagCpu"></dl></article>
           <article class="card"><div class="phead"><div><div class="eyebrow">GPU</div><h3 data-i18n="dg.gpu">Graphics &amp; power</h3></div></div><dl class="kv" id="diagGpu"></dl></article>
         </div>
+        <article class="card wide"><div class="phead"><div><div class="eyebrow">ANALYSIS</div><h3 data-i18n="dg.findingsTitle">System findings</h3></div></div><div id="diagFindings" class="status-strip"><p class="muted" data-i18n="dg.findingsHint">Findings are generated from the current read-only measurements.</p></div></article>
         <article class="card wide"><div class="phead"><div><div class="eyebrow">SERVICES</div><h3 data-i18n="dg.services">Services (read-only)</h3></div></div><div class="table svc" id="diagSvc"></div></article>
         <div class="notice"><span>i</span><p data-i18n="dg.note"></p></div>
       </section>
@@ -161,7 +203,7 @@
           <div class="srow"><label data-i18n="st.about">About</label><p class="muted small" data-i18n="st.aboutText"></p></div>
         </article>
       </section>
-      <footer><span>BLACK//CORE © 2026</span><span>MEASURE · CHANGE · REVERT</span><span>0.4.0</span></footer>
+      <footer><span>BLACK//CORE © 2026</span><span>MEASURE · CHANGE · REVERT</span><span id="appVersion">—</span></footer>
     </div>
   </main>
 </div>

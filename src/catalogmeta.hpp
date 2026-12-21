@@ -22,6 +22,12 @@ struct TweakMeta {
 
 inline const std::vector<TweakMeta>& CatalogMeta() {
     static const std::vector<TweakMeta> m = {
+        { "mouse_accel_off", "", "", 10240, "User-selected pointer settings", false, "",
+          "Disables Windows pointer acceleration (Enhance pointer precision) for this user; does not change device polling or sensor latency." },
+        { "kbd_repeat_fast", "", "", 10240, "User-selected keyboard repeat settings", false, "",
+          "Sets the shortest repeat delay and fastest repeat rate. Affects held-key repetition only, not first-keypress latency." },
+        { "mouse_trails_off", "", "", 10240, "Mouse trails off", false, "",
+          "Disables the visual pointer-trail effect; no measurable input-latency improvement is claimed." },
         { "game_mode",      "", "", 15063, "Game Mode on (auto)", false, "",
           "User setting under HKCU\\Software\\Microsoft\\GameBar; not documented as a stable API." },
         { "power_high",     "", "", 10240, "Balanced plan", true,

@@ -2,8 +2,38 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $root
 
+# Always use a dedicated build directory. This prevents stale CMake/MSBuild
+# projects copied from older BLACK_CORE folders from being reused accidentally.
+$buildDir = Join-Path $root "build-msvc"
+$logFile = Join-Path $root "build-latest.log"
+if (Test-Path $logFile) { Remove-Item $logFile -Force }
+
+function Invoke-NativeLogged {
+    param([Parameter(Mandatory=$true)][string]$FilePath,
+          [Parameter(Mandatory=$true)][string[]]$Arguments,
+          [Parameter(Mandatory=$true)][string]$FailureMessage)
+    "`r`n> $FilePath $($Arguments -join ' ')" | Out-File -FilePath $logFile -Append -Encoding utf8
+    & $FilePath @Arguments 2>&1 | Tee-Object -FilePath $logFile -Append
+    if ($LASTEXITCODE -ne 0) { throw "$FailureMessage (exit code $LASTEXITCODE). See build-latest.log." }
+}
+
 if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
     throw "CMake is required. Install CMake and add it to PATH."
+}
+if (-not (Get-Command ctest -ErrorAction SilentlyContinue)) {
+    throw "CTest is required. Install CMake with CTest and add it to PATH."
+}
+
+# The current diagnostics source defines its own documented 6-ULONG
+# CpuPowerInfo record. Do not depend on PROCESSOR_POWER_INFORMATION being
+# exposed by a particular Windows SDK version.
+$diagFile = Join-Path $root "src\diagnostics.cpp"
+$diagSource = Get-Content -LiteralPath $diagFile -Raw
+if ($diagSource -notmatch 'struct\s+CpuPowerInfo\s*\{\s*ULONG\s+Number\s*,\s*MaxMhz\s*,\s*CurrentMhz\s*,\s*MhzLimit\s*,\s*MaxIdleState\s*,\s*CurrentIdleState\s*;\s*\}') {
+    throw "diagnostics.cpp is missing the SDK-independent CpuPowerInfo definition. Check that you are building the current BLACK_CORE source, not an older v0.4.0 copy."
+}
+if ($diagSource -match '\bPROCESSOR_POWER_INFORMATION\b') {
+    throw "diagnostics.cpp still references PROCESSOR_POWER_INFORMATION. Use the SDK-independent CpuPowerInfo record."
 }
 
 $nuget = Join-Path $root ".tools\nuget.exe"
@@ -12,15 +42,15 @@ if (-not (Test-Path $nuget)) {
     Invoke-WebRequest "https://dist.nuget.org/win-x86-commandline/latest/nuget.exe" -OutFile $nuget
 }
 
-# -ExcludeVersion => packages\Microsoft.Web.WebView2 (the path CMakeLists/vcxproj expect)
-& $nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory (Join-Path $root "packages") -ExcludeVersion -NonInteractive
-if ($LASTEXITCODE -ne 0) { throw "NuGet install failed." }
+# -ExcludeVersion => packages\Microsoft.Web.WebView2 (the path CMakeLists expects)
+& $nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory (Join-Path $root "packages") -ExcludeVersion -NonInteractive 2>&1 | Tee-Object -FilePath $logFile -Append
+if ($LASTEXITCODE -ne 0) { throw "NuGet install failed. See build-latest.log." }
 
-cmake -S $root -B (Join-Path $root "build") -A x64
-if ($LASTEXITCODE -ne 0) { throw "CMake configure failed." }
-
-cmake --build (Join-Path $root "build") --config Release
-if ($LASTEXITCODE -ne 0) { throw "Build failed." }
+# A fresh directory is intentionally used rather than deleting the user's old build.
+Invoke-NativeLogged -FilePath "cmake" -Arguments @("-S", $root, "-B", $buildDir, "-A", "x64") -FailureMessage "CMake configure failed"
+Invoke-NativeLogged -FilePath "cmake" -Arguments @("--build", $buildDir, "--config", "Release", "--parallel") -FailureMessage "Build failed"
+Invoke-NativeLogged -FilePath "ctest" -Arguments @("--test-dir", $buildDir, "-C", "Release", "--output-on-failure") -FailureMessage "CTest failed"
 
 Write-Host ""
-Write-Host "Build complete. Look in .\build\Release\BLACK_CORE.exe" -ForegroundColor Green
+Write-Host "Build complete. Look in .\build-msvc\Release\BLACK_CORE.exe" -ForegroundColor Green
+Write-Host "Full build log: .\build-latest.log" -ForegroundColor Green

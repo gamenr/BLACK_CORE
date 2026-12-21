@@ -27,7 +27,7 @@ function rpc(cmd, args = {}, timeout = 45000) {
   });
 }
 if (native) window.chrome.webview.addEventListener("message", e => onMessage(e.data));
-const errText = c => { const k = "err." + c; return T(k) === k ? c : T(k); };
+const errText = c => { const lk = "lerr." + c; if (T(lk) !== lk) return T(lk); const k = "err." + c; return T(k) === k ? c : T(k); };
 
 /* ---------- browser-preview simulator (never used inside the real launcher) ---------- */
 const Mock = (() => {

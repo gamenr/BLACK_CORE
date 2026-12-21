@@ -1,0 +1,25 @@
+BLACK//CORE — Build log correction
+
+สาเหตุที่พบจาก build.log เดิม:
+- Log ถูกสร้างจาก E:\Work\BLACK_CORE_v0.4.0_TEST\BLACK_CORE\build\BLACK_CORE.vcxproj
+- เป็น Source รุ่น v0.4.0 ไม่ใช่ Source ปัจจุบันในแพ็กเกจนี้ (CMake project 0.5.0)
+- Error PROCESSOR_POWER_INFORMATION เกิดเพราะ Windows SDK ที่ใช้ไม่ประกาศชนิดนี้
+
+การแก้ใน Source ปัจจุบัน:
+- src/diagnostics.cpp ประกาศ CpuPowerInfo เองตาม layout ที่ CallNtPowerInformation(ProcessorInformation) ต้องการ (6 x ULONG)
+- มี static_assert ตรวจขนาด 24 bytes
+- ไม่มีการอ้าง PROCESSOR_POWER_INFORMATION ใน Source ปัจจุบัน
+
+การแก้ Build workflow:
+- build.ps1 ใช้ build-msvc แยกจาก build เก่า เพื่อไม่ reuse CMake cache/project เก่า
+- ตรวจ CpuPowerInfo ก่อน configure/build
+- บันทึกผลรอบใหม่ลง build-latest.log
+- ไม่ลบ build เดิมหรือไฟล์ source เดิม
+
+ผลตรวจที่ทำในสภาพแวดล้อมนี้:
+- worker_executor_test: PASS
+- netconfig_logic_test: PASS
+- test_portable: 202 passed, 0 failed
+- test_new: 182 passed, 0 failed
+
+ข้อจำกัด: สภาพแวดล้อมนี้ไม่ใช่ Windows/MSVC จึงยังยืนยัน MSVC Build หรือ Windows Integration Test ไม่ได้

@@ -16,12 +16,17 @@
 #include <atomic>
 #include <thread>
 #include <memory>
+#include <new>
+#include <functional>
+#include "worker_executor.hpp"
 #include <cctype>
 #include "util.hpp"
 #include "telemetry.hpp"
 #include "tweaks.hpp"
 #include "diagnostics.hpp"
 #include "network.hpp"
+#include "bench.hpp"
+#include "config.hpp"
 #include "bridge.hpp"
 
 using Microsoft::WRL::Callback;
@@ -39,6 +44,11 @@ ComPtr<ICoreWebView2> g_webview;
 std::atomic<bool> g_pingBusy{ false };
 std::atomic<bool> g_dnsBusy{ false };
 std::atomic<bool> g_netMonitorBusy{ false };
+std::atomic<bool> g_cpuBenchBusy{ false };
+std::atomic<bool> g_netBenchBusy{ false };
+std::atomic<bool> g_shuttingDown{ false };
+WorkerExecutor g_commandWorkers(1); // serialize native bridge operations, especially registry transactions
+WorkerExecutor g_backgroundWorkers(2); // independent read-only network work
 
 bool StartsWith(const std::wstring& s, const wchar_t* prefix) { return s.rfind(prefix, 0) == 0; }
 
@@ -58,6 +68,28 @@ bool ValidId(const std::string& id) {
     return true;
 }
 
+bool PostWorkerReply(const std::string& id, bool ok, Json data, const std::string& err = "") {
+    if (g_shuttingDown.load()) return false;
+    auto* message = new (std::nothrow) std::wstring(Widen(Reply(id, ok, std::move(data), err).dump()));
+    if (!message) return false;
+    if (g_shuttingDown.load() || !g_hwnd || !PostMessageW(g_hwnd, WM_APP_RESULT, 0, reinterpret_cast<LPARAM>(message))) {
+        delete message;
+        return false;
+    }
+    return true;
+}
+
+template <typename Work>
+bool SubmitBridgeCommand(const std::string& id, Work work) {
+    return g_commandWorkers.Submit([id, work = std::move(work)]() mutable {
+        std::string error;
+        Json data;
+        try { data = work(error); }
+        catch (...) { error = "INTERNAL_ERROR"; }
+        PostWorkerReply(id, error.empty(), std::move(data), error);
+    });
+}
+
 void ResizeWebView() {
     if (!g_controller || !g_hwnd) return;
     RECT r{}; GetClientRect(g_hwnd, &r); g_controller->put_Bounds(r);
@@ -75,17 +107,18 @@ void HandleMessage(const std::string& text) {
 
     auto finish = [&](Json data) { if (err.empty()) PostToWeb(Reply(id, true, std::move(data))); else PostToWeb(Reply(id, false, Json(), err)); };
 
-    if (cmd == "getTelemetry") { finish(Telemetry_Snapshot()); }
+    if (cmd == "getAppInfo") { Json d = Json::object(); d.set("version", BC_APP_VERSION); finish(std::move(d)); }
+    else if (cmd == "getTelemetry") { finish(Telemetry_Snapshot()); }
     else if (cmd == "getTweaks") { finish(Tweaks_List()); }
     else if (cmd == "getHistory") { finish(Tweaks_History()); }
-    else if (cmd == "getDiagnostics") { finish(Diagnostics_All()); }
-    else if (cmd == "exportBackup") { Json d = Tweaks_ExportBackup(err); finish(std::move(d)); }
+    else if (cmd == "getDiagnostics") { if (!SubmitBridgeCommand(id, [](std::string&) { return Diagnostics_All(); })) { err = "BUSY"; finish(Json()); } }
+    else if (cmd == "exportBackup") { if (!SubmitBridgeCommand(id, [](std::string& e) { return Tweaks_ExportBackup(e); })) { err = "BUSY"; finish(Json()); } }
     else if (cmd == "openExports") { ShellExecuteW(nullptr, L"open", SubDir(L"exports").c_str(), nullptr, nullptr, SW_SHOWNORMAL); finish(Json::object()); }
-    else if (cmd == "previewTweak") { Json d = Tweaks_Preview(args.getString("tweak"), err); finish(std::move(d)); }
-    else if (cmd == "applyTweak") { Json d = Tweaks_Apply(args.getString("tweak"), err); finish(std::move(d)); }
-    else if (cmd == "revertTweak") { Json d = Tweaks_Revert(args.getString("tweak"), err); finish(std::move(d)); }
-    else if (cmd == "revertAll") { finish(Tweaks_RevertAll()); }
-    else if (cmd == "recover") { Json d = Json::object(); d.set("unresolved", Tweaks_RecoverPending()); finish(std::move(d)); }
+    else if (cmd == "previewTweak") { if (!SubmitBridgeCommand(id, [args](std::string& e) { return Tweaks_Preview(args.getString("tweak"), e); })) { err = "BUSY"; finish(Json()); } }
+    else if (cmd == "applyTweak") { if (!SubmitBridgeCommand(id, [args](std::string& e) { return Tweaks_Apply(args.getString("tweak"), e); })) { err = "BUSY"; finish(Json()); } }
+    else if (cmd == "revertTweak") { if (!SubmitBridgeCommand(id, [args](std::string& e) { return Tweaks_Revert(args.getString("tweak"), e); })) { err = "BUSY"; finish(Json()); } }
+    else if (cmd == "revertAll") { if (!SubmitBridgeCommand(id, [](std::string&) { return Tweaks_RevertAll(); })) { err = "BUSY"; finish(Json()); } }
+    else if (cmd == "recover") { if (!SubmitBridgeCommand(id, [](std::string&) { Json d = Json::object(); d.set("unresolved", Tweaks_RecoverPending()); return d; })) { err = "BUSY"; finish(Json()); } }
     else if (cmd == "openLogs") {
         ShellExecuteW(nullptr, L"open", SubDir(L"logs").c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         finish(Json::object());
@@ -102,38 +135,53 @@ void HandleMessage(const std::string& text) {
         if (preset < 0 || preset > 2) { err = "BAD_ARGS"; finish(Json()); return; }
         bool expected = false;
         if (!g_pingBusy.compare_exchange_strong(expected, true)) { err = "BUSY"; finish(Json()); return; }
-        std::thread([id, preset] {
-            Json d = Ping_Run(preset);
-            auto* s = new std::wstring(Widen(Reply(id, true, std::move(d)).dump()));
-            g_pingBusy = false;
-            if (!g_hwnd || !PostMessageW(g_hwnd, WM_APP_RESULT, 0, reinterpret_cast<LPARAM>(s))) delete s;
-        }).detach();
+        if (!g_backgroundWorkers.Submit([id, preset] {
+            Json d; try { d = Ping_Run(preset); } catch (...) { g_pingBusy = false; PostWorkerReply(id, false, Json(), "INTERNAL_ERROR"); return; }
+            g_pingBusy = false; PostWorkerReply(id, true, std::move(d));
+        })) { g_pingBusy = false; err = "BUSY"; finish(Json()); }
     }
     else if (cmd == "networkMonitor") {
         bool expected = false;
         if (!g_netMonitorBusy.compare_exchange_strong(expected, true)) { err = "BUSY"; finish(Json()); return; }
-        std::thread([id] {
-            Json d = Net_MonitorSnapshot();
-            auto* s = new std::wstring(Widen(Reply(id, true, std::move(d)).dump()));
-            g_netMonitorBusy = false;
-            if (!g_hwnd || !PostMessageW(g_hwnd, WM_APP_RESULT, 0, reinterpret_cast<LPARAM>(s))) delete s;
-        }).detach();
+        if (!g_backgroundWorkers.Submit([id] {
+            Json d; try { d = Net_MonitorSnapshot(); } catch (...) { g_netMonitorBusy = false; PostWorkerReply(id, false, Json(), "INTERNAL_ERROR"); return; }
+            g_netMonitorBusy = false; PostWorkerReply(id, true, std::move(d));
+        })) { g_netMonitorBusy = false; err = "BUSY"; finish(Json()); }
+    }
+    else if (cmd == "benchCpuRun") {
+        const unsigned seconds = static_cast<unsigned>(args.getNumber("seconds", 3));
+        bool expected = false;
+        if (!g_cpuBenchBusy.compare_exchange_strong(expected, true)) { err = "BUSY"; finish(Json()); return; }
+        if (!g_backgroundWorkers.Submit([id, seconds] {
+            std::string e; Json d; try { d = Bench_CpuRun(seconds, e); } catch (...) { e = "INTERNAL_ERROR"; }
+            g_cpuBenchBusy = false; PostWorkerReply(id, e.empty(), std::move(d), e);
+        })) { g_cpuBenchBusy = false; err = "BUSY"; finish(Json()); }
+    }
+    else if (cmd == "benchNetworkObserve") {
+        const unsigned seconds = static_cast<unsigned>(args.getNumber("seconds", 10));
+        bool expected = false;
+        if (!g_netBenchBusy.compare_exchange_strong(expected, true)) { err = "BUSY"; finish(Json()); return; }
+        if (!g_backgroundWorkers.Submit([id, seconds] {
+            std::string e; Json d; try { d = Net_ThroughputObserve(seconds, e); } catch (...) { e = "INTERNAL_ERROR"; }
+            g_netBenchBusy = false; PostWorkerReply(id, e.empty(), std::move(d), e);
+        })) { g_netBenchBusy = false; err = "BUSY"; finish(Json()); }
     }
     else if (cmd == "dnsBenchmark") {          // ~10-20 s of network I/O: worker thread, result posted back like "ping"
         bool expected = false;
         if (!g_dnsBusy.compare_exchange_strong(expected, true)) { err = "BUSY"; finish(Json()); return; }
-        std::thread([id] {
-            Json d = Net_DnsBenchmark();
-            auto* s = new std::wstring(Widen(Reply(id, true, std::move(d)).dump()));
-            g_dnsBusy = false;
-            if (!g_hwnd || !PostMessageW(g_hwnd, WM_APP_RESULT, 0, reinterpret_cast<LPARAM>(s))) delete s;
-        }).detach();
+        if (!g_backgroundWorkers.Submit([id] {
+            Json d; try { d = Net_DnsBenchmark(); } catch (...) { g_dnsBusy = false; PostWorkerReply(id, false, Json(), "INTERNAL_ERROR"); return; }
+            g_dnsBusy = false; PostWorkerReply(id, true, std::move(d));
+        })) { g_dnsBusy = false; err = "BUSY"; finish(Json()); }
     }
     else {
-        Json d; bool handled = false;
-        Bridge_Sync(cmd, args, d, err, handled);
-        if (handled) finish(std::move(d));
-        else { Log("unknown_cmd", cmd); err = "UNKNOWN_COMMAND"; finish(Json()); }
+        const bool queued = SubmitBridgeCommand(id, [cmd, args](std::string& e) {
+            Json d; bool handled = false;
+            Bridge_Sync(cmd, args, d, e, handled);
+            if (!handled) e = "UNKNOWN_COMMAND";
+            return d;
+        });
+        if (!queued) { err = "BUSY"; finish(Json()); }
     }
 }
 
@@ -225,6 +273,17 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         return 0;
     }
     case WM_ERASEBKGND: return 1;
+    case WM_CLOSE: {
+        if (!g_shuttingDown.exchange(true)) {
+            g_commandWorkers.Shutdown();
+            g_backgroundWorkers.Shutdown();
+            MSG pending{};
+            while (PeekMessageW(&pending, hwnd, WM_APP_RESULT, WM_APP_RESULT, PM_REMOVE))
+                delete reinterpret_cast<std::wstring*>(pending.lParam);
+        }
+        DestroyWindow(hwnd);
+        return 0;
+    }
     case WM_DESTROY: g_hwnd = nullptr; PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(hwnd, msg, wParam, lParam);

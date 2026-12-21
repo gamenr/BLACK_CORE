@@ -16,6 +16,7 @@
 #include <cstring>
 #include <string.h>
 #include <cwchar>
+#include <chrono>
 #ifdef _MSC_VER
 #pragma comment(lib, "ws2_32.lib")
 #pragma comment(lib, "iphlpapi.lib")
@@ -309,8 +310,44 @@ Json GatewayProbe(const std::string& gateway) {
 }
 }
 
+Json Net_ThroughputObserve(unsigned seconds, std::string& err) {
+    if (seconds < 3 || seconds > 30) { err = "BAD_DURATION"; return Json(); }
+    PMIB_IF_TABLE2 first = nullptr;
+    if (GetIfTable2(&first) != NO_ERROR || !first) { err = "IF_TABLE_FAILED"; return Json(); }
+    struct Totals { ULONG64 rx = 0, tx = 0; unsigned active = 0; };
+    auto sum = [](PMIB_IF_TABLE2 table) {
+        Totals t;
+        for (ULONG i = 0; i < table->NumEntries; ++i) {
+            const auto& r = table->Table[i];
+            if (r.InterfaceAndOperStatusFlags.HardwareInterface && r.OperStatus == IfOperStatusUp && r.Type != IF_TYPE_SOFTWARE_LOOPBACK) {
+                t.rx += r.InOctets; t.tx += r.OutOctets; ++t.active;
+            }
+        }
+        return t;
+    };
+    const Totals begin = sum(first); FreeMibTable(first);
+    const auto t0 = std::chrono::steady_clock::now();
+    std::this_thread::sleep_for(std::chrono::seconds(seconds));
+    PMIB_IF_TABLE2 last = nullptr;
+    if (GetIfTable2(&last) != NO_ERROR || !last) { err = "IF_TABLE_FAILED"; return Json(); }
+    const Totals end = sum(last); FreeMibTable(last);
+    const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    if (end.rx < begin.rx || end.tx < begin.tx || elapsed <= 0) { err = "COUNTER_RESET"; return Json(); }
+    const ULONG64 rx = end.rx - begin.rx, tx = end.tx - begin.tx;
+    Json out = Json::object(); out.set("kind", "observed_interface_throughput");
+    out.set("durationSec", elapsed); out.set("downloadMbps", (static_cast<double>(rx) * 8.0) / (elapsed * 1000000.0));
+    out.set("uploadMbps", (static_cast<double>(tx) * 8.0) / (elapsed * 1000000.0));
+    out.set("downloadBytes", static_cast<unsigned long long>(rx)); out.set("uploadBytes", static_cast<unsigned long long>(tx));
+    out.set("activeInterfacesStart", begin.active); out.set("activeInterfacesEnd", end.active);
+    out.set("method", "passive_if_table_counters");
+    out.set("note", "Measures traffic observed on all active physical interfaces. Start a trusted download/upload during the measurement window. This does not generate traffic or measure the ISP maximum by itself.");
+    return out;
+}
+
 Json Net_MonitorSnapshot() {
     Json out=Json::object();
+    WSADATA wsa{}; if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) { out.set("error", "WSA_FAILED"); return out; }
+    struct WsaCleanup { ~WsaCleanup() { WSACleanup(); } } cleanup;
     PMIB_IF_TABLE2 table=nullptr;
     const NETIO_STATUS status=GetIfTable2(&table);
     if(status!=NO_ERROR || !table) { out.set("error", "IF_TABLE_FAILED"); out.set("win32Error", static_cast<unsigned>(status)); return out; }

@@ -13,10 +13,19 @@ bool Bridge_Sync(const std::string& cmd, const Json& args, Json& data, std::stri
     // Registry / Group Policy / Services / Compatibility
     if (cmd == "getCatalog")            { data = Tweaks_Catalog(); return true; }
     else if (cmd == "getPolicyCatalog") { data = Tweaks_PolicyCatalog(); return true; }
+    else if (cmd == "exportPolicyState") { data = Tweaks_PolicyExport(err); return true; }
+    else if (cmd == "importPolicyState") { data = Tweaks_PolicyImport(args.getString("name"), err); return true; }
     else if (cmd == "getCompat")        { data = Diag_Compat(); return true; }
     else if (cmd == "getServices")      { data = Diag_Services(); return true; }
     // Network (long-running monitor and DNS benchmark are async in main.cpp)
     else if (cmd == "getNetwork")       { data = Net_Diagnostics(); return true; }
+    else if (cmd == "getNetworkConfig") { data = Net_ConfigSnapshot(); return true; }
+    else if (cmd == "applyNetworkConfig") { data = Net_ApplyConfig(args, err); return true; }
+    else if (cmd == "restoreNetworkConfig") { data = Net_RestoreConfig(args, err); return true; }
+    else if (cmd == "getFivemQos")      { data = Net_FivemQosStatus(); return true; }
+    else if (cmd == "applyFivemQos")    { data = Net_FivemQosApply(args, err); return true; }
+    else if (cmd == "restoreFivemQos")  { data = Net_FivemQosRestore(err); return true; }
+    else if (cmd == "networkPathMtu") { data = Net_PathMtu(args, err); return true; }
     // Backup / Recovery
     else if (cmd == "getRecovery")      { data = Tweaks_RecoveryStatus(); return true; }
     else if (cmd == "listBackups")      { data = Backup_List(); return true; }

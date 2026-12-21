@@ -13,7 +13,9 @@ Json Tweaks_RevertAll();
 Json Tweaks_History();
 Json Tweaks_ExportBackup(std::string& err);                  // write a self-checking backup of all transactions to %LOCALAPPDATA%\BLACK_CORE\exports
 Json Tweaks_Catalog();                                // registry database: every value we touch, Windows default, source, ADMX mapping
-Json Tweaks_PolicyCatalog();                          // Group Policy view: ADMX file/policy, edition + conflict detection
+Json Tweaks_PolicyCatalog();                          // Group Policy view: ADMX/ADML, registry observations and conflict detection
+Json Tweaks_PolicyExport(std::string& err);             // export BLACK//CORE-owned policy states only
+Json Tweaks_PolicyImport(const std::string& name, std::string& err); // import allowlisted policy states with safety backup
 Json Tweaks_RecoveryStatus();                         // pending (half-finished) transactions with error + retry count
 std::vector<std::string> Tweaks_AppliedIds();         // ids currently in effect (used to tag benchmark runs)
 Json Backup_List();                                   // exported backups (validated) in %LOCALAPPDATA%\BLACK_CORE\exports
