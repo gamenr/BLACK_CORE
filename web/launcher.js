@@ -72,7 +72,7 @@ function render(extra = {}) {
   const hero = $("hero"); hero.dataset.state = state;
   const msg = $("lcMsg"), sub = $("lcSub"), bar = $("lcBar"), fill = $("lcFill");
   bar.classList.toggle("busy", state === "downloading" || state === "verifying" || state === "installing"); bar.classList.toggle("indet", state === "checking");
-  show("lcDownload", state === "available"); show("lcCancel", state === "downloading"); show("lcFolder", state === "verified"); show("lcRetry", state === "error" || state === "dlerror" || state === "insterror");
+  show("lcDownload", state === "available"); show("lcCancel", state === "downloading" || state === "verifying"); show("lcFolder", state === "verified"); show("lcRetry", state === "error" || state === "dlerror" || state === "insterror");
   show("lcInstall", state === "verified"); show("lcSkip", state === "available"); show("lcUnskip", state === "skipped"); show("lcRestart", state === "installed");
   show("lcHistBtn", state !== "installing"); show("lcLaunch", state !== "installing" && state !== "installed");
   $("lcLaunch").disabled = !!(info && !info.appPresent);
@@ -85,6 +85,7 @@ function render(extra = {}) {
   case "available": msg.textContent = T("lc.available", { v: "v" + upd.latest }); sub.textContent = T("lc.availableSub", { mb: upd.assetSizeMb.toFixed(1) }); $("lcPct").textContent = "0%"; fill.style.width = "0%"; $("lcStatusText").textContent = T("lc.idle"); $("lcSpeed").textContent = ""; break;
   case "downloading": msg.textContent = T("lc.downloading"); sub.textContent = "v" + upd.latest; break;
   case "verifying": msg.textContent = T("lc.verifying"); sub.textContent = "v" + upd.latest; $("lcStatusText").textContent = T("lc.verifying"); $("lcSpeed").textContent = ""; break;
+  case "cancelling": msg.textContent = T("lc.downloading"); sub.textContent = T("lc.cancel") + "…"; $("lcStatusText").textContent = T("lc.cancel") + "…"; $("lcSpeed").textContent = ""; break;
   case "verified": msg.textContent = T("lc.verified", { v: "v" + upd.latest }); sub.textContent = T("lc.verifiedSub"); $("lcPct").textContent = "100%"; fill.style.width = "100%"; $("lcStatusText").textContent = T("lc.verifyDone"); $("lcSpeed").textContent = ""; if (verified) $("lcHashVal").textContent = verified.sha256; break;
   case "skipped": msg.textContent = T("lc.skipped", { v: "v" + upd.latest }); sub.textContent = T("lc.skippedSub"); $("lcPct").textContent = "—"; fill.style.width = "0%"; $("lcStatusText").textContent = T("lc.idle"); $("lcSpeed").textContent = ""; break;
   case "installing": msg.textContent = T("lc.installing"); sub.textContent = "v" + upd.latest + " · " + T("lc.dontClose"); { const pct = Math.round((stageIdx + 1) / STAGES.length * 100); $("lcPct").textContent = pct + "%"; fill.style.width = pct + "%"; } $("lcStatusText").textContent = T("st." + STAGES[stageIdx]); $("lcSpeed").textContent = (stageIdx + 1) + "/" + STAGES.length; break;
@@ -174,7 +175,12 @@ async function init() {
   $("lcSkip").onclick = async () => { try { await rpc("skipVersion"); setState("skipped"); SFX.play("toggle"); } catch (e) { setState(state, { foot: errText(e.code) }); } };
   $("lcUnskip").onclick = async () => { try { await rpc("clearSkip"); setState("available"); if (S.auto) startDownload(); } catch (e) { setState(state, { foot: errText(e.code) }); } };
   $("lcRestart").onclick = async () => { try { await rpc("restartLauncher"); } catch (e) { setState(state, { foot: errText(e.code) }); } };
-  $("lcCancel").onclick = () => rpc("cancelDownload").catch(() => {});
+  $("lcCancel").onclick = async () => {
+    if (state !== "downloading" && state !== "verifying") return;
+    setState("cancelling");
+    try { await rpc("cancelDownload", {}, 8000); }
+    catch (e) { setState("downloading", { foot: errText(e.code) }); }
+  };
   $("lcFolder").onclick = () => rpc("openUpdates").catch(() => {});
   $("lcLaunch").onclick = async () => { try { await rpc("launchApp"); SFX.play("verified"); } catch (e) { setState(state, { foot: errText(e.code) }); SFX.play("failed"); } };
   document.addEventListener("pointerdown", () => SFX.unlock(), true); document.addEventListener("keydown", () => SFX.unlock(), true);

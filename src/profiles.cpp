@@ -18,10 +18,10 @@ struct Profile {
 const std::vector<Profile>& Profiles() {
     static const std::vector<Profile> p = {
         { "fivem", "FiveM Legacy",
-          { { "game_mode", false }, { "gamedvr_user", false }, { "power_high", false }, { "windowed_opt", true }, { "hags", true } },
+          { { "game_mode", false }, { "gamedvr_user", false }, { "windowed_opt", true }, { "hags", true } },
           { "HAGS_MAY_HELP_OR_HURT", "REBOOT_FOR_HAGS", "NO_GAME_FILES_TOUCHED" }, L"FiveM\\FiveM.exe", false, nullptr },
         { "valorant", "Valorant",
-          { { "game_mode", false }, { "gamedvr_user", false }, { "power_high", false }, { "windowed_opt", true } },
+          { { "game_mode", false }, { "gamedvr_user", false }, { "windowed_opt", true } },
           { "VANGUARD_UNTOUCHED", "NO_GAME_FILES_TOUCHED" }, nullptr, true, L"Riot Games\\Metadata\\valorant.live" },
     };
     return p;
@@ -112,12 +112,13 @@ Json Profile_Apply(const std::string& id, bool includeOptional, std::string& err
     Log("profile_applied", id); return out;
 }
 
-Json Profile_Revert(const std::string& id, std::string& err) {
+Json Profile_Revert(const std::string& id, std::string& err, const std::vector<std::string>* only) {
     const Profile* p = Find(id); if (!p) { err = "UNKNOWN_PROFILE"; return Json(); }
     std::lock_guard<std::mutex> lk(g_stateMx);
     ProfileState st = LoadState(); const Json list = Tweaks_List();
     Json out = Json::object(), results = Json::array(); int ok = 0, failed = 0, kept = 0; bool reboot = false;
     for (const auto& m : p->members) {
+        if (only && std::find(only->begin(), only->end(), m.tweak) == only->end()) continue;
         Json r = Json::object(); r.set("tweak", m.tweak);
         const RevertAction act = PlanRevert(st, id, m.tweak, IsApplied(list, m.tweak));
         if (act == RevertAction::KeepShared)          { st.Release(id, m.tweak); r.set("result", "kept_shared"); ++kept; }              // another profile still needs it

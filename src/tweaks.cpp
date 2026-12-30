@@ -5,6 +5,7 @@
 #include "tweaks.hpp"
 #include "txstore.hpp"
 #include "catalogmeta.hpp"
+#include "admxparse.hpp"
 #include "backuplogic.hpp"
 #include "recommend.hpp"
 #include <powrprof.h>
@@ -64,12 +65,46 @@ const std::vector<Tweak>& Catalog() {
         { "gamedvr_user", "registry", "setting", 0, false, false, {
             { HKEY_CURRENT_USER, L"System\\GameConfigStore", L"GameDVR_Enabled", REG_DWORD, 0, nullptr, false },
             { HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR", L"AppCaptureEnabled", REG_DWORD, 0, nullptr, false } } },
+        { "a11y_hotkeys_off", "registry", "setting", 0, false, false, {
+            { HKEY_CURRENT_USER, L"Control Panel\\Accessibility\\StickyKeys", L"Flags", REG_SZ, 0, L"506", false },
+            { HKEY_CURRENT_USER, L"Control Panel\\Accessibility\\Keyboard Response", L"Flags", REG_SZ, 0, L"122", false },
+            { HKEY_CURRENT_USER, L"Control Panel\\Accessibility\\ToggleKeys", L"Flags", REG_SZ, 0, L"58", false } } },
+        { "transparency_off", "registry", "setting", 0, false, false, {
+            { HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"EnableTransparency", REG_DWORD, 0, nullptr, false } } },
+        { "taskbar_endtask", "registry", "setting", 1, false, false, {
+            { HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarDeveloperSettings", L"TaskbarEndTask", REG_DWORD, 1, nullptr, false } } },
+        { "menu_delay_short", "registry", "setting", 0, false, false, {
+            { HKEY_CURRENT_USER, L"Control Panel\\Desktop", L"MenuShowDelay", REG_SZ, 0, L"100", false } } },
         { "gamedvr_policy", "policy", "policy", 0, false, false, {
             { HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Windows\\GameDVR", L"AllowGameDVR", REG_DWORD, 0, nullptr, false } } },
         { "bg_apps_policy", "policy", "policy", 1, false, false, {
             { HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy", L"LetAppsRunInBackground", REG_DWORD, 2, nullptr, false } } },
         { "do_http_only", "policy", "policy", 0, false, false, {
             { HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization", L"DODownloadMode", REG_DWORD, 0, nullptr, false } } },
+        { "recall_snapshots_off", "policy", "policy", 1, false, false, {
+            { HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI", L"DisableAIDataAnalysis", REG_DWORD, 1, nullptr, false } } },
+        { "recall_remove", "policy", "policy", 2, true, false, {
+            { HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI", L"AllowRecallEnablement", REG_DWORD, 0, nullptr, false } } },
+        { "click_to_do_off", "policy", "policy", 0, false, false, {
+            { HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI", L"DisableClickToDo", REG_DWORD, 1, nullptr, false } } },
+        { "edge_startup_boost_off", "policy", "policy", 0, false, false, {
+            { HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Edge", L"StartupBoostEnabled", REG_DWORD, 0, nullptr, false } } },
+        { "edge_background_off", "policy", "policy", 0, false, false, {
+            { HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Edge", L"BackgroundModeEnabled", REG_DWORD, 0, nullptr, false } } },
+        { "search_web_off", "registry", "setting", 0, false, false, {
+            { HKEY_CURRENT_USER, L"Software\\Policies\\Microsoft\\Windows\\Explorer", L"DisableSearchBoxSuggestions", REG_DWORD, 1, nullptr, false } } },
+        { "show_file_ext", "registry", "setting", 0, false, false, {
+            { HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", L"HideFileExt", REG_DWORD, 0, nullptr, false } } },
+        { "taskbar_left", "registry", "setting", 0, false, false, {
+            { HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", L"TaskbarAl", REG_DWORD, 0, nullptr, false } } },
+        { "widgets_off", "policy", "policy", 0, false, false, {
+            { HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Dsh", L"AllowNewsAndInterests", REG_DWORD, 0, nullptr, false } } },
+        { "telemetry_required", "policy", "policy", 0, false, false, {
+            { HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection", L"AllowTelemetry", REG_DWORD, 1, nullptr, false } } },
+        { "onedrive_off", "policy", "policy", 1, false, false, {
+            { HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Windows\\OneDrive", L"DisableFileSyncNGSC", REG_DWORD, 1, nullptr, false } } },
+        { "do_bg_limit", "policy", "policy", 1, false, false, {
+            { HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization", L"DOPercentageMaxBackgroundBandwidth", REG_DWORD, 20, nullptr, false } } },
         { "adid_off", "privacy", "setting", 0, false, false, {
             { HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo", L"Enabled", REG_DWORD, 0, nullptr, false } } },
         // Services: only the start type is changed (never stopped/deleted); the change takes effect after reboot.
@@ -361,6 +396,25 @@ void RefreshLiveSession(const char* id) {
     } else if (s == "mouse_trails_off") {
         const int n = std::clamp(ControlPanelInt(L"Mouse", L"MouseTrails", 0), 0, 20);
         ok = SystemParametersInfoW(SPI_SETMOUSETRAILS, static_cast<UINT>(n), nullptr, SPIF_SENDCHANGE) != FALSE;
+    } else if (s == "a11y_hotkeys_off") {
+        // Read the live struct first so only the flags change (FilterKeys timings are kept).
+        STICKYKEYS sk{ sizeof(STICKYKEYS), 0 }; TOGGLEKEYS tk{ sizeof(TOGGLEKEYS), 0 }; FILTERKEYS fk{}; fk.cbSize = sizeof fk;
+        ok = SystemParametersInfoW(SPI_GETSTICKYKEYS, sizeof sk, &sk, 0) && SystemParametersInfoW(SPI_GETTOGGLEKEYS, sizeof tk, &tk, 0)
+          && SystemParametersInfoW(SPI_GETFILTERKEYS, sizeof fk, &fk, 0);
+        if (ok) {
+            sk.dwFlags = static_cast<DWORD>(ControlPanelInt(L"Accessibility\\StickyKeys", L"Flags", 510));
+            tk.dwFlags = static_cast<DWORD>(ControlPanelInt(L"Accessibility\\ToggleKeys", L"Flags", 62));
+            fk.dwFlags = static_cast<DWORD>(ControlPanelInt(L"Accessibility\\Keyboard Response", L"Flags", 126));
+            ok = SystemParametersInfoW(SPI_SETSTICKYKEYS, sizeof sk, &sk, SPIF_SENDCHANGE) && SystemParametersInfoW(SPI_SETTOGGLEKEYS, sizeof tk, &tk, SPIF_SENDCHANGE)
+              && SystemParametersInfoW(SPI_SETFILTERKEYS, sizeof fk, &fk, SPIF_SENDCHANGE);
+        }
+    } else if (s == "menu_delay_short") {
+        const int d = std::clamp(ControlPanelInt(L"Desktop", L"MenuShowDelay", 400), 0, 4000);
+        ok = SystemParametersInfoW(SPI_SETMENUSHOWDELAY, static_cast<UINT>(d), nullptr, SPIF_SENDCHANGE) != FALSE;
+    } else if (s == "transparency_off" || s == "taskbar_endtask" || s == "taskbar_left") {
+        const wchar_t* area = s == "transparency_off" ? L"ImmersiveColorSet" : L"TraySettings";
+        DWORD_PTR res = 0;
+        ok = SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, reinterpret_cast<LPARAM>(area), SMTO_ABORTIFHUNG, 200, &res) != 0;
     } else return;
     if (!ok) Log("live_refresh_failed", s);   // the registry change is still in place; it then applies at next sign-in
 }
@@ -738,9 +792,9 @@ std::string XmlAttr(const std::string& tag, const char* key) {
 }
 std::string AdmlString(const std::string& xml, const std::string& id) {
     if (id.empty()) return {};
-    const std::regex re("<string\\b[^>]*\\bid\\s*=\\s*\""+id+"\"[^>]*>([\\s\\S]*?)</string>",std::regex::icase); std::smatch m;
-    if(!std::regex_search(xml,m,re))return {}; std::string v=m[1].str();
-    v=std::regex_replace(v,std::regex("<[^>]*>"),""); return XmlDecode(v);
+    size_t pos=0; std::string attrs, body;
+    while(NextElement(xml,"string",pos,attrs,body)) if(XmlAttr(attrs,"id")==id) return XmlDecode(body);
+    return {};
 }
 std::string ResolveAdml(const std::string& ref,const std::string& adml) {
     if(ref.size()<10 || ref.rfind("$(string.",0)!=0 || ref.back()!=')')return ref;
@@ -759,14 +813,13 @@ Json ReadAdmxInfo(const TweakMeta& meta) {
         if(GetFileAttributesW((candidate+Widen(std::string(meta.admxFile,meta.admxFile+strlen(meta.admxFile)-4)+".adml")).c_str())!=INVALID_FILE_ATTRIBUTES)langDir=candidate;
     }
     std::string adml=ReadSmallText(langDir+Widen(std::string(meta.admxFile,meta.admxFile+strlen(meta.admxFile)-4)+".adml"));
-    const std::regex policyRe("<policy\\b([^>]*)>([\\s\\S]*?)</policy>",std::regex::icase);
-    for(std::sregex_iterator it(xml.begin(),xml.end(),policyRe),end;it!=end;++it){
-        const std::string attrs=(*it)[1].str(); if(XmlAttr(attrs,"name")!=meta.admxPolicy)continue;
-        const std::string body=(*it)[2].str();
+    size_t pos=0; std::string attrs, body;
+    while(NextElement(xml,"policy",pos,attrs,body)){
+        if(XmlAttr(attrs,"name")!=meta.admxPolicy)continue;
         const std::string display=ResolveAdml(XmlAttr(attrs,"displayName"),adml);
         const std::string explain=ResolveAdml(XmlAttr(attrs,"explainText"),adml);
         o.set("parsed",true);o.set("policyName",meta.admxPolicy);o.set("class",XmlAttr(attrs,"class"));o.set("registryKey",XmlAttr(attrs,"key"));o.set("valueName",XmlAttr(attrs,"valueName"));o.set("displayName",display);o.set("explainText",explain);o.set("language",adml.empty()?"unresolved":"en-US-or-user-locale");
-        auto block=[&](const char* name){std::regex r(std::string("<")+name+"\\b[^>]*>([\\s\\S]*?)</"+name+">",std::regex::icase);std::smatch m;return std::regex_search(body,m,r)?m[1].str():std::string();};
+        auto block=[&](const char* name){size_t p=0;std::string a,b;return NextElement(body,name,p,a,b)?b:std::string();};
         o.set("enabledValueXml",block("enabledValue"));o.set("disabledValueXml",block("disabledValue"));return o;
     }
     return o;
@@ -782,6 +835,10 @@ const wchar_t* MdmPolicyPath(const std::string& id) {
     if(id=="gamedvr_policy")return L"SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\ApplicationManagement\\AllowGameDVR";
     if(id=="bg_apps_policy")return L"SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\Privacy\\LetAppsRunInBackground";
     if(id=="do_http_only")return L"SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\DeliveryOptimization\\DODownloadMode";
+    if(id=="widgets_off")return L"SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\NewsAndInterests\\AllowNewsAndInterests";
+    if(id=="telemetry_required")return L"SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\System\\AllowTelemetry";
+    if(id=="onedrive_off")return L"SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\System\\DisableOneDriveFileSync";
+    if(id=="do_bg_limit")return L"SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\DeliveryOptimization\\DOPercentageMaxBackgroundBandwidth";
     return nullptr;
 }
 } // namespace

@@ -74,11 +74,12 @@
               <div class="arc-val"><span id="arcNum">—</span><small>%</small></div></div></article>
         </div>
         <article class="card wide"><div class="phead"><div><div class="eyebrow">SYSTEM</div><h3 data-i18n="ov.system">System</h3></div></div>
-            <dl class="kv" id="sysInfo"></dl><p class="muted small" data-i18n="ov.measured">Measured.</p></article>
+            <dl class="kv" id="sysInfo"></dl><div id="gpuLive" class="muted" aria-live="polite"></div><p class="muted small" data-i18n="ov.measured">Measured.</p></article>
       </section>
 
       <!-- PERFORMANCE -->
       <section class="page" id="page-performance">
+        <article class="card wide"><div class="eyebrow">JUNK CLEANER</div><div id="cleanBox"></div></article>
         <div class="ptitle"><div class="eyebrow"><i></i><span data-i18n="pf.eyebrow">MODULE 02</span></div><h1><span data-i18n="pf.h1a">Performance</span> <em data-i18n="pf.h1b">tuning.</em></h1><p data-i18n="pf.sub"></p></div>
         <div class="notice warn" id="pendingBanner" hidden><span>!</span><p data-i18n="pend.text"></p><button class="btn" id="retryBtn" data-i18n="pend.retry">RETRY ROLLBACK</button></div>
         <div class="tweaks" id="tweaksPerf"></div>
@@ -99,11 +100,14 @@
         <div class="ptitle"><div class="eyebrow"><i></i><span data-i18n="rg.eyebrow">MODULE 04 / REGISTRY</span></div><h1><span data-i18n="rg.h1a">Registry</span> <em data-i18n="rg.h1b">optimizer.</em></h1><p data-i18n="rg.sub">Per-user Windows preferences with preview, verification and rollback.</p></div>
         <div class="notice warn"><span>!</span><p data-i18n="rg.notice">Input options change pointer acceleration, pointer trails or held-key repeat behaviour. They do not reduce USB polling, sensor latency or first-keypress hardware latency. Apply one item at a time.</p></div>
         <div class="tweaks" id="tweaksRegistry"></div>
+        <article class="card wide"><div class="eyebrow">PENDING RECOVERY</div><div id="regRecovery"></div></article>
+        <article class="card wide"><div class="eyebrow">REGISTRY DATABASE</div><div id="regDb" style="overflow-x:auto"></div></article>
       </section>
 
       <!-- NETWORK -->
       <section class="page" id="page-network">
         <div class="ptitle"><div class="eyebrow"><i></i><span data-i18n="nt.eyebrow">MODULE 04</span></div><h1><span data-i18n="nt.h1a">Network</span> <em data-i18n="nt.h1b">intelligence.</em></h1><p data-i18n="nt.sub"></p></div>
+        <article class="card wide"><div class="eyebrow">PING HISTORY · IN GAME</div><div id="pingHist"></div></article>
         <div class="grid2">
           <article class="card"><div class="phead"><div><div class="eyebrow">INTERFACES</div><h3 data-i18n="nt.adapters">Active adapters</h3></div></div><div id="adapterList"></div></article>
           <article class="card"><div class="phead"><div><div class="eyebrow">ICMP</div><h3 data-i18n="nt.probe">Latency probe</h3></div></div>
@@ -166,7 +170,7 @@
         <div class="notice"><span>i</span><p data-i18n="bn.notice"></p></div>
         <article class="card wide bn"><div class="phead"><div><div class="eyebrow">LIVE TESTS</div><h3 data-i18n="bn.liveTitle">Measured CPU &amp; network</h3></div><div class="btn-row"><button class="btn" id="bnCpuRun" data-i18n="bn.cpuRun">RUN CPU TEST · 3 SEC</button><button class="btn" id="bnNetRun" data-i18n="bn.netRun">OBSERVE NETWORK · 10 SEC</button></div></div><p class="muted small">CPU test runs a deterministic multi-thread workload. Network test passively measures real interface traffic; start a trusted download or upload while it runs. It does not generate traffic or estimate idle-link maximum speed.</p><div id="bnLiveResult" class="status-strip"><p class="muted" data-i18n="bn.noLive">No live test run yet.</p></div></article>
         <article class="card wide bn"><div class="phead"><div><div class="eyebrow">CAPTURES</div><h3 data-i18n="bn.caps">Captures</h3></div>
-          <div class="btn-row"><button class="btn ghost" id="bnRefresh" data-i18n="bn.refresh">REFRESH</button><button class="btn ghost" id="bnOpenCaps" data-i18n="bn.openCaps">OPEN CAPTURES FOLDER</button></div></div>
+          <div class="btn-row"><button class="btn ghost" id="bnRefresh" data-i18n="bn.refresh">REFRESH</button><button class="btn" id="bnRecord">RECORD FPS · 60 s</button><button class="btn ghost" id="bnOpenCaps" data-i18n="bn.openCaps">OPEN CAPTURES FOLDER</button></div></div>
           <div class="bn-label"><label for="bnLabel" data-i18n="bn.label">Run label</label><input id="bnLabel" class="bn-input" maxlength="32" autocomplete="off" spellcheck="false"></div>
           <div class="table" id="bnCaps"></div></article>
         <article class="card wide bn"><div class="phead"><div><div class="eyebrow">RUNS</div><h3 data-i18n="bn.runs">Saved runs</h3></div>
@@ -179,6 +183,7 @@
 
       <!-- DIAGNOSTICS (read-only) -->
       <section class="page" id="page-diagnostics">
+        <div id="extrasBox"></div>
         <div class="ptitle"><div class="eyebrow"><i></i><span data-i18n="dg.eyebrow">MODULE 07 / DIAGNOSTICS</span></div><h1><span data-i18n="dg.h1a">System</span> <em data-i18n="dg.h1b">diagnostics.</em></h1><p data-i18n="dg.sub"></p></div>
         <div class="btn-row"><button class="btn ghost" id="diagRefresh" data-i18n="dg.refresh">REFRESH</button></div>
         <div class="grid2">
@@ -221,6 +226,6 @@
 <div id="fx" hidden><div class="fx-core"><svg viewBox="0 0 100 100"><circle class="r0" cx="50" cy="50" r="44"/><circle class="r1" id="fxRing" cx="50" cy="50" r="44"/></svg><div class="fx-stage" id="fxStage"></div></div></div>
 <div id="toasts" aria-live="polite"></div>
 
-<script src="i18n.js"></script><script src="audio.js"></script><script src="vfx.js"></script><script src="app.js"></script>
+<script src="i18n.js"></script><script src="audio.js"></script><script src="vfx.js"></script><script src="app.js"></script><script src="extras.js"></script>
 </body>
 </html>

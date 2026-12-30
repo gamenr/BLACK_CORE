@@ -239,6 +239,8 @@ Json NvidiaPower(int& worstPState) {
 }
 }
 
+Json Diag_GpuLive() { int ps = -1; return NvidiaPower(ps); }
+
 Json Diag_Gpu() {
     Json o = Json::object(); Json arr = Json::array(); bool nvidia = false;
     IDXGIFactory1* f = nullptr;

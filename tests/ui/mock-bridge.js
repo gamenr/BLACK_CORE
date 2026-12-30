@@ -13,11 +13,11 @@ const Mock = (() => {
   const defs = [
     ["game_mode","performance","setting",0,false,false],["power_high","performance","setting",1,false,false],["hags","graphics","setting",1,true,true],
     ["windowed_opt","graphics","setting",0,false,false],["gamedvr_user","graphics","setting",0,false,false],["gamedvr_policy","policy","policy",0,false,true],
-    ["bg_apps_policy","policy","policy",1,false,true],["do_http_only","policy","policy",0,false,true],["adid_off","privacy","setting",0,false,false]];
+    ["bg_apps_policy","policy","policy",1,false,true],["do_http_only","policy","policy",0,false,true],["widgets_off","policy","policy",0,false,true],["telemetry_required","policy","policy",0,false,true],["onedrive_off","policy","policy",1,false,true],["do_bg_limit","policy","policy",1,false,true],["adid_off","privacy","setting",0,false,false]];
   const targets = { game_mode:["HKCU\\Software\\Microsoft\\GameBar\\AutoGameModeEnabled","HKCU\\Software\\Microsoft\\GameBar\\AllowAutoGameMode"], power_high:["Active power plan"], hags:["HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers\\HwSchMode"],
     windowed_opt:["HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences\\DirectXUserGlobalSettings"], gamedvr_user:["HKCU\\System\\GameConfigStore\\GameDVR_Enabled","HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR\\AppCaptureEnabled"],
     gamedvr_policy:["HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\GameDVR\\AllowGameDVR"], bg_apps_policy:["HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy\\LetAppsRunInBackground"],
-    do_http_only:["HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization\\DODownloadMode"], adid_off:["HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo\\Enabled"] };
+    do_http_only:["HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization\\DODownloadMode"], widgets_off:["HKLM\\SOFTWARE\\Policies\\Microsoft\\Dsh\\AllowNewsAndInterests"], telemetry_required:["HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection\\AllowTelemetry"], onedrive_off:["HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\OneDrive\\DisableFileSyncNGSC"], do_bg_limit:["HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization\\DOPercentageMaxBackgroundBandwidth"], adid_off:["HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo\\Enabled"] };
   const nextVal = { power_high:"High performance", windowed_opt:"SwapEffectUpgradeEnable=1;", hags:"2", bg_apps_policy:"2" };
   const elevated = new URLSearchParams(location.search).has("admin");
   const st = {}; defs.forEach(d => st[d[0]] = { applied: false, tx: false });

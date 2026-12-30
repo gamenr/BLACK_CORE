@@ -3,6 +3,7 @@
 #include "diagnostics.hpp"
 #include "network.hpp"
 #include "bench.hpp"
+#include "netlog.hpp"
 #include "profiles.hpp"
 #include <shellapi.h>
 
@@ -16,6 +17,8 @@ bool Bridge_Sync(const std::string& cmd, const Json& args, Json& data, std::stri
     else if (cmd == "exportPolicyState") { data = Tweaks_PolicyExport(err); return true; }
     else if (cmd == "importPolicyState") { data = Tweaks_PolicyImport(args.getString("name"), err); return true; }
     else if (cmd == "getCompat")        { data = Diag_Compat(); return true; }
+    else if (cmd == "getGpuLive")       { data = Diag_GpuLive(); return true; }
+    else if (cmd == "getPingHistory")   { data = NetLog_History(); return true; }
     else if (cmd == "getServices")      { data = Diag_Services(); return true; }
     // Network (long-running monitor and DNS benchmark are async in main.cpp)
     else if (cmd == "getNetwork")       { data = Net_Diagnostics(); return true; }

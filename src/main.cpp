@@ -28,6 +28,10 @@
 #include "bench.hpp"
 #include "config.hpp"
 #include "bridge.hpp"
+#include "autoswitch.hpp"
+#include "extras.hpp"
+#include "cleaner.hpp"
+#include "netlog.hpp"
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -157,6 +161,31 @@ void HandleMessage(const std::string& text) {
             g_cpuBenchBusy = false; PostWorkerReply(id, e.empty(), std::move(d), e);
         })) { g_cpuBenchBusy = false; err = "BUSY"; finish(Json()); }
     }
+    else if (cmd == "benchRecord") {             // ~70 s: background worker
+        static std::atomic<bool> busy{ false };
+        bool expected = false;
+        if (!busy.compare_exchange_strong(expected, true)) { err = "BUSY"; finish(Json()); return; }
+        if (!g_backgroundWorkers.Submit([id] {
+            std::string e; Json d; try { d = Bench_Record(g_shuttingDown, e); } catch (...) { e = "INTERNAL_ERROR"; }
+            busy = false; PostWorkerReply(id, e.empty(), std::move(d), e);
+        })) { busy = false; err = "BUSY"; finish(Json()); }
+    }
+    else if (cmd == "cleanScan" || cmd == "cleanRun") {   // file walking: background worker
+        static std::atomic<bool> busy{ false };
+        bool expected = false;
+        if (!busy.compare_exchange_strong(expected, true)) { err = "BUSY"; finish(Json()); return; }
+        const std::string ids = args.getString("ids"); const bool remove = cmd == "cleanRun";
+        if (!g_backgroundWorkers.Submit([id, ids, remove] {
+            std::string e; Json d; try { d = Cleaner_Run(ids, remove, g_shuttingDown); } catch (...) { e = "INTERNAL_ERROR"; }
+            busy = false; PostWorkerReply(id, e.empty(), std::move(d), e);
+        })) { busy = false; err = "BUSY"; finish(Json()); }
+    }
+    else if (cmd.rfind("x", 0) == 0) {           // extras: may be slow, background worker
+        if (!g_backgroundWorkers.Submit([id, cmd, args] {
+            std::string e; Json d; try { d = Extras_Run(cmd, args, g_shuttingDown, e); } catch (...) { e = "INTERNAL_ERROR"; }
+            PostWorkerReply(id, e.empty(), std::move(d), e);
+        })) { err = "BUSY"; finish(Json()); }
+    }
     else if (cmd == "benchNetworkObserve") {
         const unsigned seconds = static_cast<unsigned>(args.getNumber("seconds", 10));
         bool expected = false;
@@ -259,8 +288,14 @@ void InitWebView() {
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    LRESULT handled = 0;
+    if (AutoSwitch_Message(hwnd, msg, wParam, lParam, [](std::function<void()> job) { return g_commandWorkers.Submit(std::move(job)); }, handled)) return handled;
     switch (msg) {
-    case WM_SIZE: ResizeWebView(); return 0;
+    case WM_SIZE:
+        if (g_controller) g_controller->put_IsVisible(wParam != SIZE_MINIMIZED);
+        if (wParam == SIZE_MINIMIZED) ShowWindow(hwnd, SW_HIDE);   // minimise = go to tray; close still exits
+        else ResizeWebView();
+        return 0;
     case WM_GETMINMAXINFO: {
         auto* mm = reinterpret_cast<MINMAXINFO*>(lParam);
         const UINT dpi = GetDpiForWindow(hwnd);
@@ -294,6 +329,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     Log("start", IsElevated() ? "elevated" : "standard");
+    if (AutoSwitch_WakeHidden(L"BLACK_CORE_WINDOW")) { CoUninitialize(); return 0; }
     Tweaks_RecoverPending();     // roll back any transaction a crash left half-applied
     Telemetry_Init();
 
@@ -311,9 +347,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
 
     ShowWindow(g_hwnd, show); UpdateWindow(g_hwnd);
     InitWebView();
+    AutoSwitch_Init(g_hwnd);
+    NetLog_Start();
 
     MSG m{};
     while (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }
+    NetLog_Stop();
     g_controller.Reset(); g_webview.Reset();
     Log("exit");
     CoUninitialize();

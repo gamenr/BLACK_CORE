@@ -1,4 +1,6 @@
 #include "bench.hpp"
+#include "autoswitchlogic.hpp"
+#include <tlhelp32.h>
 #include "benchmark.hpp"
 #include "backuplogic.hpp"
 #include "benchexport.hpp"
@@ -58,6 +60,36 @@ Json Bench_CpuRun(unsigned seconds, std::string& err) {
     out.set("iterations", ops); out.set("iterationsPerSec", elapsed > 0 ? static_cast<double>(ops) / elapsed : 0.0);
     out.set("score", static_cast<double>(ops) / 1000000.0); out.set("note", "Synthetic CPU throughput score; compare only on the same power mode, thermal state and background workload.");
     return out;
+}
+
+Json Bench_Record(const std::atomic<bool>& cancel, std::string& err) {
+    wchar_t self[MAX_PATH]{}; GetModuleFileNameW(nullptr, self, MAX_PATH);
+    std::wstring dir(self); dir = dir.substr(0, dir.find_last_of(L"\\/"));
+    const std::wstring tool = dir + L"\\tools\\PresentMon.exe";
+    if (GetFileAttributesW(tool.c_str()) == INVALID_FILE_ATTRIBUTES) { err = "PRESENTMON_MISSING"; return Json(); }
+    std::wstring game;                                    // the process that renders, not the FiveM launcher
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap != INVALID_HANDLE_VALUE) {
+        PROCESSENTRY32W e{}; e.dwSize = sizeof e;
+        for (BOOL more = Process32FirstW(snap, &e); more && game.empty(); more = Process32NextW(snap, &e))
+            if (!GameProfileForExe(e.szExeFile).empty() && _wcsicmp(e.szExeFile, L"FiveM.exe") != 0) game = e.szExeFile;
+        CloseHandle(snap);
+    }
+    if (game.empty()) { err = "GAME_NOT_RUNNING"; return Json(); }
+    const std::string name = "pm-" + std::to_string(static_cast<long long>(std::time(nullptr))) + ".csv";
+    const std::wstring out = SubDir(L"captures") + L"\\" + Widen(name);
+    // 10 s to switch back to the game, then 60 s of capture; v1 columns match ParseFrameTimes.
+    std::wstring cmd = L"\"" + tool + L"\" --process_name \"" + game + L"\" --output_file \"" + out +
+        L"\" --delay 10 --timed 60 --terminate_after_timed --v1_metrics --no_console_stats";
+    STARTUPINFOW si{}; si.cb = sizeof si; PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(tool.c_str(), &cmd[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) { err = "PRESENTMON_START_FAILED"; return Json(); }
+    DWORD wait = WAIT_TIMEOUT;
+    for (int i = 0; i < 180 && wait == WAIT_TIMEOUT && !cancel.load(); ++i) wait = WaitForSingleObject(pi.hProcess, 500);
+    DWORD code = 1;
+    if (wait == WAIT_OBJECT_0) GetExitCodeProcess(pi.hProcess, &code); else TerminateProcess(pi.hProcess, 1);
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    if (code != 0 || GetFileAttributesW(out.c_str()) == INVALID_FILE_ATTRIBUTES) { err = "CAPTURE_FAILED"; return Json(); }
+    Json o = Json::object(); o.set("file", name.c_str()); return o;
 }
 
 Json Bench_Captures() {

@@ -881,6 +881,119 @@ async function loadAppVersion() {
 function init() {
   if (!native) $("#previewTag").hidden = false;
   bind(); VFX.init(); applySettings(); VFX.boot(() => { poll(); });
+  // GPU temperature / throttle (NVIDIA only)
+  const gpuLive = async () => {
+    if (!native || document.hidden) return;
+    try {
+      const d = await rpc("getGpuLive", {}, 5000), th = LANG.cur === "th", box = $("#gpuLive");
+      const hot = ["hw_slowdown", "sw_thermal", "hw_thermal", "hw_power_brake"];
+      box.textContent = (d.devices || []).map(g => {
+        const bad = (g.throttleReasons || []).filter(r => hot.includes(r));
+        return `${g.name || "GPU"} · ${g.tempC ?? "—"} °C` + (bad.length ? (th ? " · ⚠ กำลังลดคล็อก: " : " · ⚠ THROTTLING: ") + bad.join(", ") : "");
+      }).join(" | ");
+    } catch (_) { /* busy: keep the last reading */ }
+  };
+  setInterval(gpuLive, 3000); gpuLive();
+  $("#bnRecord").onclick = async () => {
+    const th = LANG.cur === "th", b = $("#bnRecord"); b.disabled = true;
+    toast(th ? "สลับไปที่เกม: เริ่มอัดใน 10 วินาที นาน 60 วินาที" : "Switch to the game: recording starts in 10 s and lasts 60 s");
+    try { const r = await rpc("benchRecord", {}, 100000); toast((th ? "บันทึกแล้ว: " : "Saved: ") + r.file); loadBench(); }
+    catch (e) {
+      const m = { PRESENTMON_MISSING: th ? "ไม่พบ tools\\PresentMon.exe ข้างโปรแกรม" : "tools\\PresentMon.exe not found next to the app",
+        GAME_NOT_RUNNING: th ? "ยังไม่ได้เปิดเกม" : "Game is not running",
+        CAPTURE_FAILED: th ? "อัดไม่สำเร็จ ลองเปิดแบบ Administrator" : "Capture failed; try running as administrator" };
+      toast(m[e.code] || errText(e), true);
+    }
+    b.disabled = false;
+  };
+  // Ping history (sampled natively while a game runs)
+  const pingHist = async () => {
+    if (!native || document.hidden || currentPage !== "network") return;
+    try {
+      const s = (await rpc("getPingHistory", {}, 5000)).samples, th = LANG.cur === "th", box = $("#pingHist");
+      if (!s.length) { box.textContent = th ? "ยังไม่มีข้อมูล จะเริ่มเก็บเมื่อเปิดเกม" : "No data yet; sampling starts when a game is running"; return; }
+      const top = Math.max(50, ...s.map(x => Math.max(x.gw, x.net)));
+      const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+      svg.setAttribute("viewBox", "0 0 720 120"); svg.setAttribute("preserveAspectRatio", "none"); svg.style.cssText = "width:100%;height:140px";
+      const stats = (key, label, dash) => {
+        let d = "", pen = false, prev = null, sum = 0, n = 0, jit = 0, pairs = 0;
+        s.forEach((x, i) => {
+          const v = x[key];
+          if (v < 0) { pen = false; prev = null; return; }
+          d += `${pen ? "L" : "M"}${i * 720 / Math.max(1, s.length - 1)} ${118 - v / top * 114} `; pen = true; sum += v; n++;
+          if (prev !== null) { jit += Math.abs(v - prev); pairs++; }
+          prev = v;
+        });
+        const p = document.createElementNS(NS, "path");
+        p.setAttribute("d", d); p.setAttribute("fill", "none"); p.setAttribute("stroke", "currentColor"); p.setAttribute("stroke-dasharray", dash); svg.appendChild(p);
+        return `${label}: ping ${n ? (sum / n).toFixed(0) : "—"} ms · jitter ${pairs ? (jit / pairs).toFixed(1) : "—"} ms · loss ${((s.length - n) * 100 / s.length).toFixed(1)}%`;
+      };
+      const lines = [stats("net", th ? "อินเทอร์เน็ต (เส้นทึบ)" : "Internet (solid)", ""), stats("gw", th ? "เราเตอร์ (เส้นประ)" : "Router (dashed)", "4 4")];
+      box.replaceChildren(svg, ...lines.map(t => el("p", "muted small", t)), el("p", "muted small", `0–${top} ms`));
+    } catch (_) { /* busy: keep the last chart */ }
+  };
+  setInterval(pingHist, 5000);
+  $('[data-page="network"]').addEventListener("click", () => setTimeout(pingHist, 0));
+  // Registry database + pending recovery (read-only)
+  const regDb = async () => {
+    if (!native) return;
+    const th = LANG.cur === "th";
+    try {
+      const [c, r] = await Promise.all([rpc("getCatalog"), rpc("getRecovery")]);
+      const table = el("table", "small"); table.style.width = "100%"; table.style.textAlign = "left";
+      const row = (cells, tag) => { const tr = el("tr"); cells.forEach(v => { const td = el(tag || "td", "", String(v)); td.style.padding = "4px 8px"; td.style.wordBreak = "break-word"; tr.appendChild(td); }); table.appendChild(tr); };
+      row(th ? ["รายการ", "ตำแหน่ง", "ค่าปัจจุบัน", "ค่าที่จะตั้ง", "ค่าเริ่มต้น Windows"] : ["Item", "Path", "Current", "Target", "Windows default"], "th");
+      c.entries.forEach(e => (e.registry || []).forEach(o => row([e.id, o.path, o.current, o.target, e.windowsDefault || "—"])));
+      $("#regDb").replaceChildren(table);
+      const list = r.pending.map(p => el("p", "", `${p.tweak} · ${p.error || "—"} · ${th ? "ลองแล้ว" : "attempts"} ${p.attempts}`));
+      $("#regRecovery").replaceChildren(...(list.length ? list : [el("p", "muted", th ? "ไม่มีรายการค้าง" : "Nothing pending")]));
+    } catch (e) { toast(errText(e), true); }
+  };
+  $('[data-page="registry"]').addEventListener("click", regDb);
+  // Junk cleaner: scan first, delete only after confirmation
+  (() => {
+    const L = () => LANG.cur === "th";
+    const cats = [["user_temp", "ไฟล์ชั่วคราวของผู้ใช้", "User temp files", true], ["windows_temp", "ไฟล์ชั่วคราวของ Windows (ต้องเป็น Admin)", "Windows temp (admin)", true],
+      ["crash_dumps", "ไฟล์ Crash dump", "Crash dumps", true], ["error_reports", "รายงานข้อผิดพลาดเก่า", "Old error reports", true],
+      ["thumbnails", "แคชรูปตัวอย่าง", "Thumbnail cache", false], ["shader_cache", "แคช Shader (เกมอาจกระตุกช่วงแรก)", "Shader cache (games may stutter at first)", false]];
+    const picked = new Set(cats.filter(c => c[3]).map(c => c[0]));
+    let found = null, busy = false;
+    const mb = n => (n / 1048576).toFixed(1) + " MB";
+    const run = async cmd => {
+      if (busy || !native) return;
+      const ids = [...picked].join(",");
+      if (!ids) return;
+      if (cmd === "cleanRun" && !window.confirm(L() ? "ลบถาวร กู้คืนไม่ได้ ดำเนินการต่อ?" : "Permanent delete, cannot be undone. Continue?")) return;
+      busy = true; draw();
+      try {
+        const res = (await rpc(cmd, { ids }, 600000)).results, sum = {};
+        res.forEach(r => { const s = sum[r.id] || (sum[r.id] = { bytes: 0, files: 0, skipped: 0 }); s.bytes += r.bytes; s.files += r.files; s.skipped += r.skipped; s.denied = s.denied || r.denied; });
+        found = { sum, cleaned: cmd === "cleanRun" };
+      } catch (e) { toast(errText(e), true); }
+      busy = false; draw();
+    };
+    const draw = () => {
+      const box = $("#cleanBox");
+      box.replaceChildren(el("p", "muted small", L() ? "ไม่แตะ Downloads, Documents, Desktop หรือถังขยะ · ข้ามไฟล์ที่ใหม่กว่า 24 ชม. (ยกเว้นแคชรูปตัวอย่าง)" : "Never touches Downloads, Documents, Desktop or Recycle Bin · skips files newer than 24 h (except thumbnails)"));
+      let total = 0;
+      cats.forEach(([id, th, en]) => {
+        const label = el("label"), cb = el("input"); label.style.display = "block";
+        cb.type = "checkbox"; cb.checked = picked.has(id); cb.disabled = busy;
+        cb.onchange = () => { cb.checked ? picked.add(id) : picked.delete(id); found = null; draw(); };
+        const s = found && found.sum[id]; if (s) total += s.bytes;
+        label.append(cb, " " + (L() ? th : en) + (s ? ` · ${mb(s.bytes)} (${s.files})` + (s.skipped ? (L() ? ` · ข้าม ${s.skipped}` : ` · skipped ${s.skipped}`) : "") + (s.denied ? (L() ? " · ไม่มีสิทธิ์" : " · no access") : "") : ""));
+        box.appendChild(label);
+      });
+      if (found) box.appendChild(el("p", "", (found.cleaned ? (L() ? "ลบแล้ว " : "Removed ") : (L() ? "ลบได้ประมาณ " : "Can remove about ")) + mb(total)));
+      const scan = el("button", "btn ghost", busy ? "…" : (L() ? "สแกน" : "SCAN")), clean = el("button", "btn", L() ? "ลบที่เลือก" : "CLEAN SELECTED");
+      scan.disabled = busy; clean.disabled = busy || !found || found.cleaned;
+      scan.onclick = () => run("cleanScan"); clean.onclick = () => run("cleanRun");
+      box.append(scan, clean);
+    };
+    draw();
+    $('[data-page="performance"]').addEventListener("click", draw);
+  })();
+  window.bc = { rpc, el, $, toast, lang: () => LANG.cur };
   setInterval(poll, 1000); poll(); loadTweaks(); loadAppVersion();
 }
 init();

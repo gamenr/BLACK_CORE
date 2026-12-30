@@ -40,14 +40,18 @@ bool Fetch(const std::string& url, const char* accept, const Sink& sink, std::st
     if (!ses.h) { err = "NETWORK_ERROR"; return false; }
     DWORD protos = 0x00000800 /*TLS1.2*/ | 0x00002000 /*TLS1.3*/;
     if (!WinHttpSetOption(ses.h, WINHTTP_OPTION_SECURE_PROTOCOLS, &protos, sizeof protos)) { protos = 0x00000800; WinHttpSetOption(ses.h, WINHTTP_OPTION_SECURE_PROTOCOLS, &protos, sizeof protos); }
-    WinHttpSetTimeouts(ses.h, 10000, 10000, 20000, 60000);
+    // Keep cancellation responsive even when a peer stalls during a read.
+    WinHttpSetTimeouts(ses.h, 10000, 10000, 10000, 5000);
     WH con(WinHttpConnect(ses.h, host, uc.nPort, 0)); if (!con.h) { err = "NETWORK_ERROR"; return false; }
     const std::wstring target = std::wstring(path) + extra;
     WH req(WinHttpOpenRequest(con.h, L"GET", target.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));
     if (!req.h) { err = "NETWORK_ERROR"; return false; }
     std::wstring hdr = L"Accept: " + Widen(accept) + L"\r\n";
     if (_wcsicmp(host, L"api.github.com") == 0) hdr += L"X-GitHub-Api-Version: 2022-11-28\r\n";
-    if (!WinHttpSendRequest(req.h, hdr.c_str(), static_cast<DWORD>(-1), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) || !WinHttpReceiveResponse(req.h, nullptr)) { err = "NETWORK_ERROR"; return false; }
+    if (cancel && cancel->load()) { err = "CANCELLED"; return false; }
+    if (!WinHttpSendRequest(req.h, hdr.c_str(), static_cast<DWORD>(-1), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) || !WinHttpReceiveResponse(req.h, nullptr)) {
+        err = (cancel && cancel->load()) ? "CANCELLED" : "NETWORK_ERROR"; return false;
+    }
 
     DWORD status = 0, sz = sizeof status;
     WinHttpQueryHeaders(req.h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
@@ -65,19 +69,19 @@ bool Fetch(const std::string& url, const char* accept, const Sink& sink, std::st
     for (;;) {
         if (cancel && cancel->load()) { err = "CANCELLED"; return false; }
         DWORD avail = 0;
-        if (!WinHttpQueryDataAvailable(req.h, &avail)) { err = "NETWORK_ERROR"; return false; }
+        if (!WinHttpQueryDataAvailable(req.h, &avail)) { err = (cancel && cancel->load()) ? "CANCELLED" : "NETWORK_ERROR"; return false; }
         if (!avail) break;
         DWORD n = avail < buf.size() ? avail : static_cast<DWORD>(buf.size()), got = 0;
-        if (!WinHttpReadData(req.h, buf.data(), n, &got)) { err = "NETWORK_ERROR"; return false; }
+        if (!WinHttpReadData(req.h, buf.data(), n, &got)) { err = (cancel && cancel->load()) ? "CANCELLED" : "NETWORK_ERROR"; return false; }
         if (!got) break;
         if (!sink(buf.data(), got)) { if (err.empty()) err = "ABORTED"; return false; }
     }
     return true;
 }
 
-bool FetchText(const std::string& url, const char* accept, size_t cap, std::string& out, std::string& err) {
+bool FetchText(const std::string& url, const char* accept, size_t cap, std::string& out, std::string& err, const std::atomic<bool>* cancel = nullptr) {
     out.clear();
-    return Fetch(url, accept, [&](const BYTE* p, DWORD n) { if (out.size() + n > cap) return false; out.append(reinterpret_cast<const char*>(p), n); return true; }, err, nullptr, nullptr);
+    return Fetch(url, accept, [&](const BYTE* p, DWORD n) { if (out.size() + n > cap) { err = "RESPONSE_TOO_LARGE"; return false; } out.append(reinterpret_cast<const char*>(p), n); return true; }, err, cancel, nullptr);
 }
 std::string RepoStr() { return BC_UPDATE_REPO; }
 } // namespace
@@ -131,8 +135,10 @@ Json Updater_Download(const ProgressFn& cb, const std::atomic<bool>& cancel, std
     if (!SafeSegment(rel.version) || !SafeSegment(rel.assetName)) { err = "BAD_RESPONSE"; return Json(); }
 
     // 1) expected checksum: SHA256SUMS.txt and/or GitHub's asset digest. If both exist they must agree. If none: refuse.
+    if (cancel.load()) { err = "CANCELLED"; return Json(); }
     std::string fromSums, fromDigest;
-    if (!rel.sumsUrl.empty()) { std::string txt; if (FetchText(rel.sumsUrl, "text/plain", 65536, txt, err)) ParseSha256Sums(txt, rel.assetName, fromSums); else if (err == "CANCELLED") return Json(); err.clear(); }
+    if (!rel.sumsUrl.empty()) { std::string txt; if (FetchText(rel.sumsUrl, "text/plain", 65536, txt, err, &cancel)) ParseSha256Sums(txt, rel.assetName, fromSums); else if (err == "CANCELLED") return Json(); else err.clear(); }
+    if (cancel.load()) { err = "CANCELLED"; return Json(); }
     ParseDigest(rel.digest, fromDigest);
     if (!fromSums.empty() && !fromDigest.empty() && fromSums != fromDigest) { err = "CHECKSUM_CONFLICT"; return Json(); }
     const std::string expected = !fromSums.empty() ? fromSums : fromDigest;
@@ -140,7 +146,7 @@ Json Updater_Download(const ProgressFn& cb, const std::atomic<bool>& cancel, std
 
     // 2) stream to <file>.part while hashing the exact bytes written
     const std::wstring dir = SubDir(L"updates") + L"\\" + Widen(rel.version);
-    CreateDirectoryW(dir.c_str(), nullptr);
+    if (!CreateDirectoryW(dir.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) { err = "DISK_ERROR"; return Json(); }
     const std::wstring finalPath = dir + L"\\" + Widen(rel.assetName), partPath = finalPath + L".part";
     HANDLE f = CreateFileW(partPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) { err = "DISK_ERROR"; return Json(); }
@@ -156,9 +162,14 @@ Json Updater_Download(const ProgressFn& cb, const std::atomic<bool>& cancel, std
         return true;
     };
     bool ok = Fetch(rel.assetUrl, "application/octet-stream", sink, err, &cancel, &total);
+    if (ok && cancel.load()) { ok = false; err = "CANCELLED"; }
+    if (ok && !FlushFileBuffers(f)) { ok = false; err = "DISK_ERROR"; }
     CloseHandle(f);
     if (!ok) { DeleteFileW(partPath.c_str()); return Json(); }
-    if (cb) cb({ bytes, total ? total : rel.assetSize, speed });
+    const unsigned long long progressTotal = total ? total : rel.assetSize;
+    const ULONGLONG elapsed = GetTickCount64() - lastTick;
+    if (speed <= 0.0 && elapsed > 0) speed = double(bytes) * 1000.0 / double(elapsed);
+    if (cb) cb({ bytes, progressTotal, speed });
 
     // 3) verify size + SHA-256; only then promote .part -> final
     if (rel.assetSize && bytes != rel.assetSize) { DeleteFileW(partPath.c_str()); err = "SIZE_MISMATCH"; Log("update_size_mismatch", rel.tag); return Json(); }

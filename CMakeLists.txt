@@ -23,7 +23,7 @@ if(NOT EXISTS "${WEBVIEW2_PACKAGE_DIR}/build/native/include/WebView2.h")
 endif()
 add_executable(BLACK_CORE WIN32
   src/main.cpp src/telemetry.cpp src/tweaks.cpp src/diagnostics.cpp
-  src/network.cpp src/network_config.cpp src/network_qos.cpp src/bench.cpp src/profiles.cpp src/bridge.cpp
+  src/network.cpp src/network_config.cpp src/network_qos.cpp src/bench.cpp src/profiles.cpp src/bridge.cpp src/autoswitch.cpp src/extras.cpp src/cleaner.cpp src/netlog.cpp
   resources/app.rc resources/app.manifest)
 target_include_directories(BLACK_CORE PRIVATE "${WEBVIEW2_PACKAGE_DIR}/build/native/include" "${CMAKE_BINARY_DIR}/generated")
 target_link_directories(BLACK_CORE PRIVATE "${WEBVIEW2_PACKAGE_DIR}/build/native/x64")
@@ -59,6 +59,8 @@ bc_add_portable_test(netconfig_logic_test tests/netconfig_logic_test.cpp)
 bc_add_portable_test(fivemqos_test tests/fivemqos_test.cpp)
 bc_add_portable_test(dnsproto_tests tests/dnsproto_tests.cpp)
 bc_add_portable_test(json_test tests/json_test.cpp)
+bc_add_portable_test(clean_test tests/clean_test.cpp)
+bc_add_portable_test(autoswitch_test tests/autoswitch_test.cpp)
 bc_add_portable_test(backup_validation_test tests/backup_validation_test.cpp)
 bc_add_portable_test(txstore_test tests/txstore_test.cpp)
 bc_add_portable_test(txstore_safety_test tests/txstore_safety_test.cpp)
