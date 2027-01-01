@@ -19,6 +19,8 @@ build_run netconfig_logic_test tests/netconfig_logic_test.cpp
 build_run fivemqos_test tests/fivemqos_test.cpp
 build_run dnsproto_tests tests/dnsproto_tests.cpp
 build_run json_test tests/json_test.cpp
+build_run clean_test tests/clean_test.cpp
+build_run autoswitch_test tests/autoswitch_test.cpp
 build_run backup_validation_test tests/backup_validation_test.cpp
 build_run txstore_test tests/txstore_test.cpp
 build_run txstore_safety_test tests/txstore_safety_test.cpp

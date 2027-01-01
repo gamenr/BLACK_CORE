@@ -229,8 +229,13 @@ Json NvidiaPower(int& worstPState) {
         }
         if (n.throttle && n.throttle(h, &th) == 0) {
             Json r = Json::array();
-            if (th & 0x1ULL) r.push(Json("idle")); if (th & 0x2ULL) r.push(Json("app_clock_setting")); if (th & 0x4ULL) r.push(Json("sw_power_cap"));
-            if (th & 0x8ULL) r.push(Json("hw_slowdown")); if (th & 0x20ULL) r.push(Json("sw_thermal")); if (th & 0x40ULL) r.push(Json("hw_thermal")); if (th & 0x80ULL) r.push(Json("hw_power_brake"));
+            if (th & 0x1ULL) r.push(Json("idle"));
+            if (th & 0x2ULL) r.push(Json("app_clock_setting"));
+            if (th & 0x4ULL) r.push(Json("sw_power_cap"));
+            if (th & 0x8ULL) r.push(Json("hw_slowdown"));
+            if (th & 0x20ULL) r.push(Json("sw_thermal"));
+            if (th & 0x40ULL) r.push(Json("hw_thermal"));
+            if (th & 0x80ULL) r.push(Json("hw_power_brake"));
             g.set("throttleReasons", r);
         }
         gpus.push(g);

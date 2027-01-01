@@ -57,7 +57,8 @@ Json Startup() {
         if (RegOpenKeyExW(root, kRun, 0, KEY_READ, &h) != ERROR_SUCCESS) continue;
         for (DWORD i = 0;; ++i) {
             wchar_t name[512]; DWORD n = 512; const LONG r = RegEnumValueW(h, i, name, &n, nullptr, nullptr, nullptr, nullptr);
-            if (r == ERROR_NO_MORE_ITEMS) break; if (r != ERROR_SUCCESS) continue;
+            if (r == ERROR_NO_MORE_ITEMS) break;
+            if (r != ERROR_SUCCESS) continue;
             BYTE b[12]{}; DWORD sz = sizeof b;
             const bool off = RegGetValueW(root, kOk, name, RRF_RT_REG_BINARY, nullptr, b, &sz) == ERROR_SUCCESS && (b[0] & 1);
             Json o = Json::object(); o.set("name", Narrow(name)); o.set("machine", machine == 1); o.set("enabled", !off); arr.push(o);

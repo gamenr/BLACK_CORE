@@ -31,7 +31,8 @@ const Profile* Find(const std::string& id) { for (const auto& p : Profiles()) if
 std::wstring Known(REFKNOWNFOLDERID id) {
     wchar_t* p = nullptr; std::wstring r;
     if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &p)) && p) r = p;
-    if (p) CoTaskMemFree(p); return r;
+    if (p) CoTaskMemFree(p);
+    return r;
 }
 // "yes" / "no": best-effort file check. A "no" does not prove the game is absent (custom install path).
 const char* Detect(const Profile& p) {

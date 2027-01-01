@@ -153,7 +153,8 @@ double DnsLookup(const std::string& server, const std::string& host, uint16_t id
         for (int tries = 0; tries < 3; ++tries) {                               // ignore stray datagrams until ours or timeout
             fl = sizeof from;
             int n = recvfrom(s, reinterpret_cast<char*>(buf), sizeof buf, 0, reinterpret_cast<sockaddr*>(&from), &fl);
-            if (n <= 0) break; if (from.sin_addr.s_addr != a.sin_addr.s_addr || from.sin_port != htons(53)) continue;
+            if (n <= 0) break;
+            if (from.sin_addr.s_addr != a.sin_addr.s_addr || from.sin_port != htons(53)) continue;
             if (!QueryPerformanceCounter(&t1)) break;
             if (DnsSuccess(ParseDnsReply(buf, static_cast<size_t>(n), id, host))) ms = static_cast<double>(t1.QuadPart - t0.QuadPart) * 1000.0 / static_cast<double>(f.QuadPart);
             break;
